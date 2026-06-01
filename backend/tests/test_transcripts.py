@@ -63,7 +63,6 @@ def test_verbose_audio_transcription_segments_are_normalized() -> None:
     assert segments[0].start_seconds == 1.235
     assert segments[0].end_seconds == 4.568
     assert segments[0].text == "The opening hook."
-    assert segments[0].confidence == 0.8
 
 
 def test_plain_audio_transcription_falls_back_to_untimed_text() -> None:
@@ -72,7 +71,6 @@ def test_plain_audio_transcription_falls_back_to_untimed_text() -> None:
     segments = _segments_from_transcription(response)
 
     assert len(segments) == 1
-    assert segments[0].confidence == 0.35
     assert "plain audio transcript" in segments[0].text
 
 

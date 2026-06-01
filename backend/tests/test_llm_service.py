@@ -79,16 +79,14 @@ async def test_suggest_episode_title_uses_standard_llm_call(
     episode = SimpleNamespace(
         id="episode-1",
         title="Untitled episode",
+    )
+    context = SimpleNamespace(
         guest_name="Dr. Ada",
         guest_role="CTO",
         guest_company="ExampleCo",
-    )
-    context = SimpleNamespace(
-        target_audience="B2B technology leaders",
+        icp="B2B technology leaders",
         hot_topic="AI strategy",
-        business_objectives="Generate practical demand",
         episode_plan=None,
-        editor_notes=None,
     )
     segment = SimpleNamespace(text="AI strategy needs clear product outcomes.")
     calls: list[dict[str, Any]] = []
@@ -113,3 +111,4 @@ async def test_suggest_episode_title_uses_standard_llm_call(
     assert calls[0]["name"] == "llm_episode_title_generation"
     assert calls[0]["prompt_version"] == llm.TITLE_PROMPT_VERSION
     assert calls[0]["payload"]["transcript_excerpt"] == segment.text
+    assert calls[0]["payload"]["context"]["guest_name"] == "Dr. Ada"

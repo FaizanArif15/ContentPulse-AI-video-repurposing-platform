@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import get_settings
-from app.models import ClipCandidate, Episode, ExportPack
+from app.models import ClipCandidate, Episode, EpisodeContext, ExportPack
 from app.services.assets import safe_filename
 from app.services.observability import observation, safe_update
 from app.services.transcripts import seconds_to_timestamp
@@ -38,6 +38,7 @@ async def create_export_pack(session: AsyncSession, episode_id: str) -> ExportPa
         await session.flush()
         logger.info("Export pack record created episode_id={} export_pack_id={}", episode_id, pack.id)
         try:
+            context = await _episode_context(session, episode_id)
             clips = await _approved_clips(session, episode_id)
             root = get_settings().exports_dir / episode_id / "handoff"
             if root.exists():
@@ -46,10 +47,10 @@ async def create_export_pack(session: AsyncSession, episode_id: str) -> ExportPa
             root.mkdir(parents=True, exist_ok=True)
             manifest = _manifest(episode, clips)
             logger.info("Writing export assets episode_id={} clip_count={} root={}", episode_id, len(clips), root)
-            _write_markdown(root / "handoff.md", episode, clips)
+            _write_markdown(root / "handoff.md", episode, context, clips)
             _write_csv(root / "clips.csv", clips)
             _write_pdf(root / "handoff.pdf", episode, clips)
-            _write_docx(root / "handoff.docx", episode, clips)
+            _write_docx(root / "handoff.docx", episode, context, clips)
             _copy_rendered(root / "media", clips)
             zip_path = (
                 get_settings().exports_dir / episode_id / f"{safe_filename(episode.title)}-handoff.zip"
@@ -114,6 +115,11 @@ async def _approved_clips(session: AsyncSession, episode_id: str) -> list[ClipCa
     return clips
 
 
+async def _episode_context(session: AsyncSession, episode_id: str) -> EpisodeContext | None:
+    result = await session.execute(select(EpisodeContext).where(EpisodeContext.episode_id == episode_id))
+    return result.scalar_one_or_none()
+
+
 def _manifest(episode: Episode, clips: list[ClipCandidate]) -> dict:
     return {
         "episode_id": episode.id,
@@ -133,9 +139,15 @@ def _manifest(episode: Episode, clips: list[ClipCandidate]) -> dict:
     }
 
 
-def _write_markdown(path: Path, episode: Episode, clips: list[ClipCandidate]) -> None:
+def _guest_name(context: EpisodeContext | None) -> str:
+    return context.guest_name if context and context.guest_name else "TBD"
+
+
+def _write_markdown(
+    path: Path, episode: Episode, context: EpisodeContext | None, clips: list[ClipCandidate]
+) -> None:
     logger.debug("Writing markdown export path={} clip_count={}", path, len(clips))
-    lines = [f"# {episode.title} Handoff", "", f"Guest: {episode.guest_name or 'TBD'}", ""]
+    lines = [f"# {episode.title} Handoff", "", f"Guest: {_guest_name(context)}", ""]
     for clip in clips:
         lines.extend(
             [
@@ -208,11 +220,13 @@ def _write_pdf(path: Path, episode: Episode, clips: list[ClipCandidate]) -> None
     pdf.save()
 
 
-def _write_docx(path: Path, episode: Episode, clips: list[ClipCandidate]) -> None:
+def _write_docx(
+    path: Path, episode: Episode, context: EpisodeContext | None, clips: list[ClipCandidate]
+) -> None:
     logger.debug("Writing DOCX export path={} clip_count={}", path, len(clips))
     document = Document()
     document.add_heading(f"{episode.title} Handoff", 0)
-    document.add_paragraph(f"Guest: {episode.guest_name or 'TBD'}")
+    document.add_paragraph(f"Guest: {_guest_name(context)}")
     for clip in clips:
         document.add_heading(f"Output {clip.rank}: {clip.purpose}", level=1)
         document.add_paragraph(

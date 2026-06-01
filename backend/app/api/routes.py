@@ -16,7 +16,6 @@ from app.models import (
     Asset,
     ClipCandidate,
     ClipMetadata,
-    ClipScore,
     Episode,
     EpisodeContext,
     ExportPack,
@@ -28,7 +27,7 @@ from app.models.entities import utcnow
 from app.schemas.api import (
     AiProviderRead,
     AnalysisRequest,
-    AnalysisRunRead,
+    AnalysisResultRead,
     AssetRead,
     AuthLoginRequest,
     AuthProfileUpdate,
@@ -39,6 +38,7 @@ from app.schemas.api import (
     ClipRead,
     ClipStatusUpdate,
     EpisodeAutoTitleRequest,
+    EpisodeContextRead,
     EpisodeContextUpdate,
     EpisodeCreate,
     EpisodeRead,
@@ -386,7 +386,7 @@ async def upsert_context(
         raise HTTPException(status_code=404, detail="Episode not found")
     result = await session.execute(select(EpisodeContext).where(EpisodeContext.episode_id == episode_id))
     context = result.scalar_one_or_none()
-    values = payload.model_dump()
+    values = _clean_episode_values(payload.model_dump())
     created = context is None
     if context is None:
         context = EpisodeContext(episode_id=episode_id, **values)
@@ -404,7 +404,6 @@ async def upload_asset(
     episode_id: str,
     request: Request,
     asset_type: str = Form(...),
-    tags: str = Form(""),
     is_primary: bool = Form(False),
     file: UploadFile = File(...),
     session: AsyncSession = Depends(get_session),
@@ -421,7 +420,6 @@ async def upload_asset(
         content_type=file.content_type,
         path=str(path),
         extracted_text=extracted_text,
-        tags=[tag.strip() for tag in tags.split(",") if tag.strip()],
         is_primary=is_primary,
     )
     session.add(asset)
@@ -460,7 +458,6 @@ async def upload_transcript(
                 filename=file.filename or path.name,
                 content_type=file.content_type,
                 path=str(path),
-                tags=["transcript_source"],
                 is_primary=True,
             )
             session.add(audio_asset)
@@ -506,7 +503,6 @@ async def upload_transcript(
                     content_type=file.content_type,
                     path=str(path),
                     extracted_text=extracted_text,
-                    tags=["transcript_source"],
                     is_primary=False,
                 )
             )
@@ -545,7 +541,6 @@ async def upload_transcript(
                 start_seconds=segment.start_seconds,
                 end_seconds=segment.end_seconds,
                 text=segment.text,
-                confidence=segment.confidence,
             )
         )
     await session.commit()
@@ -563,20 +558,19 @@ async def upload_transcript(
     )
 
 
-@router.post("/episodes/{episode_id}/analyze", response_model=AnalysisRunRead)
+@router.post("/episodes/{episode_id}/analyze", response_model=AnalysisResultRead)
 async def analyze(
     episode_id: str,
     payload: AnalysisRequest,
     request: Request,
     session: AsyncSession = Depends(get_session),
-) -> AnalysisRunRead:
+) -> AnalysisResultRead:
     if await _get_owned_episode(session, episode_id, _current_owner_user_id(request)) is None:
         logger.warning("Analysis rejected, episode not found episode_id={}", episode_id)
         raise HTTPException(status_code=404, detail="Episode not found")
     logger.info(
-        "Analysis requested episode_id={} mode={} provider={} sections={}",
+        "Analysis requested episode_id={} provider={} sections={}",
         episode_id,
-        payload.mode,
         payload.ai_provider,
         {key: config.target_count for key, config in payload.enabled_sections()},
     )
@@ -586,13 +580,12 @@ async def analyze(
         "Analysis request received",
         progress=5,
         data={
-            "mode": payload.mode,
             "provider": payload.ai_provider,
             "sections": {key: config.target_count for key, config in payload.enabled_sections()},
         },
     )
     try:
-        run = await analyze_episode(session, episode_id, payload)
+        result = await analyze_episode(session, episode_id, payload)
     except ValueError as exc:
         logger.warning("Analysis rejected episode_id={} error={}", episode_id, exc)
         await publish_analysis_event(
@@ -603,11 +596,10 @@ async def analyze(
             progress=100,
         )
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    count = await _count(session, ClipCandidate, ClipCandidate.analysis_run_id == run.id)
+    count = result.generated_clip_count
     logger.info(
-        "Analysis completed episode_id={} analysis_run_id={} generated_clip_count={}",
+        "Analysis completed episode_id={} generated_clip_count={}",
         episode_id,
-        run.id,
         count,
     )
     await publish_analysis_event(
@@ -616,14 +608,12 @@ async def analyze(
         f"Analysis completed with {count} outputs",
         level="success",
         progress=100,
-        data={"analysis_run_id": run.id, "generated_clip_count": count},
+        data={"generated_clip_count": count},
     )
-    return AnalysisRunRead(
-        id=run.id,
-        episode_id=run.episode_id,
-        status=run.status,
-        mode=run.mode,
-        summary=run.summary,
+    return AnalysisResultRead(
+        episode_id=result.episode_id,
+        status=result.status,
+        summary=result.summary,
         generated_clip_count=count,
     )
 
@@ -752,7 +742,6 @@ async def delete_clip(
     await session.execute(delete(RenderedClip).where(RenderedClip.clip_id == clip_id))
     await session.execute(delete(ApprovalEvent).where(ApprovalEvent.clip_id == clip_id))
     await session.execute(delete(ClipMetadata).where(ClipMetadata.clip_id == clip_id))
-    await session.execute(delete(ClipScore).where(ClipScore.clip_id == clip_id))
     await session.delete(clip)
     await session.commit()
     logger.info("Deleted clip clip_id={} episode_id={}", clip_id, episode_id)
@@ -935,14 +924,13 @@ async def _episode_context(session: AsyncSession, episode_id: str) -> EpisodeCon
 
 
 async def _episode_read(session: AsyncSession, episode: Episode) -> EpisodeRead:
+    context = await _episode_context(session, episode.id)
     return EpisodeRead(
         id=episode.id,
         title=episode.title,
-        guest_name=episode.guest_name,
-        guest_role=episode.guest_role,
-        guest_company=episode.guest_company,
         recording_date=episode.recording_date,
         status=episode.status,
+        context=_context_read(context) if context else None,
         clip_count=await _count(session, ClipCandidate, ClipCandidate.episode_id == episode.id),
         asset_count=await _count(session, Asset, Asset.episode_id == episode.id),
         media_asset_count=await _count(
@@ -954,6 +942,17 @@ async def _episode_read(session: AsyncSession, episode: Episode) -> EpisodeRead:
         transcript_segment_count=await _count(
             session, TranscriptSegment, TranscriptSegment.episode_id == episode.id
         ),
+    )
+
+
+def _context_read(context: EpisodeContext) -> EpisodeContextRead:
+    return EpisodeContextRead(
+        guest_name=context.guest_name,
+        guest_role=context.guest_role,
+        guest_company=context.guest_company,
+        icp=context.icp,
+        hot_topic=context.hot_topic,
+        episode_plan=context.episode_plan,
     )
 
 
@@ -995,7 +994,6 @@ def _asset_read(asset: Asset) -> AssetRead:
         asset_type=asset.asset_type,
         filename=asset.filename,
         content_type=asset.content_type,
-        tags=asset.tags,
         is_primary=asset.is_primary,
         has_extracted_text=bool(asset.extracted_text),
     )

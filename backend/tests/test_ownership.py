@@ -12,7 +12,7 @@ from app.api.routes import (
     update_episode,
 )
 from app.db.base import Base
-from app.models import AnalysisRun, ClipCandidate, Episode, ExportPack, RenderedClip, User
+from app.models import ClipCandidate, Episode, ExportPack, RenderedClip, User
 from app.schemas.api import EpisodeUpdate
 
 
@@ -34,24 +34,21 @@ async def test_owned_child_lookups_filter_by_episode_owner() -> None:
     async with sessionmaker() as session:
         user_a, user_b = _users()
         episode = Episode(id="episode-b", owner_user_id=user_b.id, title="B", status="draft")
-        run = AnalysisRun(id="run-b", episode_id=episode.id, mode="mock", status="completed")
         clip = ClipCandidate(
             id="clip-b",
             episode_id=episode.id,
-            analysis_run_id=run.id,
             clip_type="short",
             moment_type="expert_insight",
             status="recommended",
             start_seconds=0,
             end_seconds=60,
-            duration_seconds=60,
             excerpt="A useful clip excerpt.",
             reasoning="A strong reason.",
             rank=1,
         )
         rendered = RenderedClip(id="render-b", clip_id=clip.id, render_type="video", status="completed")
         export = ExportPack(id="export-b", episode_id=episode.id, status="completed", manifest={})
-        session.add_all([user_a, user_b, episode, run, clip, rendered, export])
+        session.add_all([user_a, user_b, episode, clip, rendered, export])
         await session.commit()
 
         assert await _get_owned_clip(session, clip.id, user_a.id) is None
@@ -70,7 +67,7 @@ async def test_update_episode_normalizes_blank_title_and_optional_fields() -> No
             id="episode-a",
             owner_user_id=user_a.id,
             title="Original title",
-            guest_name="Original Guest",
+            recording_date="2026-01-01",
             status="draft",
         )
         session.add_all([user_a, episode])
@@ -79,16 +76,16 @@ async def test_update_episode_normalizes_blank_title_and_optional_fields() -> No
         request = SimpleNamespace(state=SimpleNamespace(auth_user=SimpleNamespace(id=user_a.id)))
         response = await update_episode(
             "episode-a",
-            EpisodeUpdate(title="   ", guest_name="  "),
+            EpisodeUpdate(title="   ", recording_date="  "),
             request,
             session,
         )
 
         await session.refresh(episode)
         assert response.title == "Untitled episode"
-        assert response.guest_name is None
+        assert response.recording_date is None
         assert episode.title == "Untitled episode"
-        assert episode.guest_name is None
+        assert episode.recording_date is None
 
 
 async def test_delete_episode_removes_owned_episode_and_children() -> None:
@@ -96,24 +93,21 @@ async def test_delete_episode_removes_owned_episode_and_children() -> None:
     async with sessionmaker() as session:
         user_a, _user_b = _users()
         episode = Episode(id="episode-a", owner_user_id=user_a.id, title="A", status="draft")
-        run = AnalysisRun(id="run-a", episode_id=episode.id, mode="mock", status="completed")
         clip = ClipCandidate(
             id="clip-a",
             episode_id=episode.id,
-            analysis_run_id=run.id,
             clip_type="short",
             moment_type="expert_insight",
             status="recommended",
             start_seconds=0,
             end_seconds=60,
-            duration_seconds=60,
             excerpt="A useful clip excerpt.",
             reasoning="A strong reason.",
             rank=1,
         )
         rendered = RenderedClip(id="render-a", clip_id=clip.id, render_type="video", status="completed")
         export = ExportPack(id="export-a", episode_id=episode.id, status="completed", manifest={})
-        session.add_all([user_a, episode, run, clip, rendered, export])
+        session.add_all([user_a, episode, clip, rendered, export])
         await session.commit()
 
         request = SimpleNamespace(state=SimpleNamespace(auth_user=SimpleNamespace(id=user_a.id)))
@@ -131,23 +125,20 @@ async def test_delete_clip_removes_owned_output() -> None:
     async with sessionmaker() as session:
         user_a, _user_b = _users()
         episode = Episode(id="episode-a", owner_user_id=user_a.id, title="A", status="draft")
-        run = AnalysisRun(id="run-a", episode_id=episode.id, mode="mock", status="completed")
         clip = ClipCandidate(
             id="clip-a",
             episode_id=episode.id,
-            analysis_run_id=run.id,
             clip_type="short",
             moment_type="expert_insight",
             status="recommended",
             start_seconds=0,
             end_seconds=60,
-            duration_seconds=60,
             excerpt="A useful clip excerpt.",
             reasoning="A strong reason.",
             rank=1,
         )
         rendered = RenderedClip(id="render-a", clip_id=clip.id, render_type="video", status="completed")
-        session.add_all([user_a, episode, run, clip, rendered])
+        session.add_all([user_a, episode, clip, rendered])
         await session.commit()
 
         request = SimpleNamespace(state=SimpleNamespace(auth_user=SimpleNamespace(id=user_a.id)))

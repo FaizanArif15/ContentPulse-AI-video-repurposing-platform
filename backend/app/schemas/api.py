@@ -5,17 +5,11 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 class EpisodeCreate(BaseModel):
     title: str = Field(default="Untitled episode", min_length=1, max_length=255)
-    guest_name: str | None = None
-    guest_role: str | None = None
-    guest_company: str | None = None
     recording_date: str | None = None
 
 
 class EpisodeUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=255)
-    guest_name: str | None = None
-    guest_role: str | None = None
-    guest_company: str | None = None
     recording_date: str | None = None
 
 
@@ -24,19 +18,12 @@ class EpisodeAutoTitleRequest(BaseModel):
 
 
 class EpisodeContextUpdate(BaseModel):
+    guest_name: str | None = None
+    guest_role: str | None = None
+    guest_company: str | None = None
     icp: str | None = None
-    target_audience: str | None = None
-    audience_pain_points: str | None = None
     hot_topic: str | None = None
-    business_objectives: str | None = None
     episode_plan: str | None = None
-    preferred_platforms: list[str] = Field(default_factory=lambda: ["youtube_shorts", "linkedin", "instagram_reels", "tiktok"])
-    editor_notes: str | None = None
-
-
-class TranscriptIn(BaseModel):
-    content: str
-    source_format: str = "txt"
 
 
 class AuthLoginRequest(BaseModel):
@@ -110,13 +97,7 @@ def default_analysis_sections() -> dict[str, AnalysisSectionConfig]:
 
 class AnalysisRequest(BaseModel):
     ai_provider: Literal["azure_openai", "openai"] = "azure_openai"
-    clip_types: list[Literal["short", "highlight"]] = Field(default_factory=lambda: ["short", "highlight"])
-    duration_min_seconds: int | None = None
-    duration_max_seconds: int | None = None
-    target_clip_count: int = Field(default=3, ge=1, le=10)
-    platforms: list[str] = Field(default_factory=lambda: ["youtube_shorts", "linkedin", "instagram_reels", "tiktok"])
     custom_instructions: str | None = None
-    mode: Literal["mock", "hybrid", "openai"] = "hybrid"
     sections: dict[str, AnalysisSectionConfig] = Field(default_factory=default_analysis_sections)
 
     @model_validator(mode="after")
@@ -189,16 +170,25 @@ class ClipRead(BaseModel):
     rendered_clips: list[RenderedClipRead]
 
 
+class EpisodeContextRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    guest_name: str | None = None
+    guest_role: str | None = None
+    guest_company: str | None = None
+    icp: str | None = None
+    hot_topic: str | None = None
+    episode_plan: str | None = None
+
+
 class EpisodeRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
     title: str
-    guest_name: str | None
-    guest_role: str | None
-    guest_company: str | None
     recording_date: str | None
     status: str
+    context: EpisodeContextRead | None = None
     clip_count: int = 0
     asset_count: int = 0
     media_asset_count: int = 0
@@ -212,7 +202,6 @@ class AssetRead(BaseModel):
     asset_type: str
     filename: str
     content_type: str | None
-    tags: list[str]
     is_primary: bool
     has_extracted_text: bool
 
@@ -223,11 +212,9 @@ class TranscriptUploadResult(BaseModel):
     last_timestamp: float | None
 
 
-class AnalysisRunRead(BaseModel):
-    id: str
+class AnalysisResultRead(BaseModel):
     episode_id: str
     status: str
-    mode: str
     summary: str | None
     generated_clip_count: int
 

@@ -290,9 +290,6 @@ def title_prompt_payload(
     return {
         "episode": {
             "current_title": episode.title,
-            "guest_name": episode.guest_name,
-            "guest_role": episode.guest_role,
-            "guest_company": episode.guest_company,
         },
         "context": context_summary(context),
         "transcript_excerpt": transcript[:1800],
@@ -305,8 +302,9 @@ def section_system_prompt(*, purpose: str, focus: str) -> str:
         f"You only select outputs for {purpose}. "
         f"Optimize for {focus}. "
         "Use supporting documents only as background context. "
-        "Selected timestamps must stay inside the provided candidate moments and must be grounded "
-        "in transcript text. "
+        "Review the provided transcript segments directly and independently choose the best moments "
+        "for this section. Selected timestamps must stay inside the transcript and must be grounded "
+        "in the provided transcript text. "
         "Return valid JSON only."
     )
 
@@ -316,7 +314,6 @@ def section_user_prompt(payload: dict[str, Any]) -> str:
     schema = {
         "clips": [
             {
-                "source_candidate_id": "candidate id from candidate_moments",
                 "clip_type": payload["section"]["clip_type"],
                 "moment_type": (
                     "hot_take|expert_insight|future_prediction|business_value|"
@@ -355,9 +352,9 @@ def section_user_prompt(payload: dict[str, Any]) -> str:
         "Choose the best outputs for this exact section.\n"
         "Rules:\n"
         "- Return JSON matching output_schema.\n"
-        "- Select only from candidate_moments by source_candidate_id.\n"
+        "- Select directly from transcript.segments; do not rely on pre-selected candidate clips.\n"
         "- Return no more than section.target_count clips.\n"
-        "- Keep timestamps inside the selected candidate's start/end seconds.\n"
+        "- Use start_seconds and end_seconds from the transcript timeline.\n"
         "- Keep duration inside section.duration_min_seconds and section.duration_max_seconds.\n"
         "- Include platform_metadata only for section.target_platform.\n"
         "- Avoid unsupported claims and do not invent transcript facts.\n"
@@ -370,17 +367,18 @@ def context_summary(context: EpisodeContext | None) -> dict[str, Any]:
     if context is None:
         return {}
     return {
-        "target_audience": context.target_audience,
+        "guest_name": context.guest_name,
+        "guest_role": context.guest_role,
+        "guest_company": context.guest_company,
+        "icp": context.icp,
         "hot_topic": context.hot_topic,
-        "business_objectives": context.business_objectives,
         "episode_plan": context.episode_plan,
-        "editor_notes": context.editor_notes,
     }
 
 
 def heuristic_episode_title(episode: Episode, context: EpisodeContext | None) -> str:
     topic = clean_title(context.hot_topic if context else None)
-    guest = clean_title(episode.guest_name)
+    guest = clean_title(context.guest_name if context else None)
     if guest and topic:
         return clean_title(f"{guest} on {topic}") or "Untitled episode"
     if topic:
@@ -534,19 +532,21 @@ def llm_model_parameters(
 
 
 def llm_payload_summary(payload: dict[str, Any]) -> dict[str, Any]:
-    candidates = payload.get("candidate_moments")
-    candidate_items = candidates if isinstance(candidates, list) else []
+    transcript = payload.get("transcript")
+    raw_transcript_segments = transcript.get("segments") if isinstance(transcript, dict) else []
+    transcript_segments = raw_transcript_segments if isinstance(raw_transcript_segments, list) else []
     return {
         "episode": payload.get("episode"),
         "section": payload.get("section"),
         "request": payload.get("request"),
-        "transcript": payload.get("transcript"),
+        "transcript": {
+            **transcript,
+            "segments": f"{len(transcript_segments)} segments",
+        }
+        if isinstance(transcript, dict)
+        else transcript,
         "transcript_excerpt_chars": len(str(payload.get("transcript_excerpt") or "")),
         "supporting_document_count": len(payload.get("supporting_documents") or []),
-        "candidate_count": len(candidate_items),
-        "candidate_ids": [
-            candidate.get("id") for candidate in candidate_items if isinstance(candidate, dict)
-        ],
     }
 
 
@@ -556,8 +556,13 @@ def llm_response_summary(payload: dict[str, Any]) -> dict[str, Any]:
     return {
         "clip_count": len(clips),
         "summary": payload.get("summary") if isinstance(payload, dict) else None,
-        "source_candidate_ids": [
-            clip.get("source_candidate_id") for clip in clips if isinstance(clip, dict)
+        "clip_windows": [
+            {
+                "start_seconds": clip.get("start_seconds"),
+                "end_seconds": clip.get("end_seconds"),
+            }
+            for clip in clips
+            if isinstance(clip, dict)
         ],
     }
 

@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.db.base import Base
-from app.models import AnalysisRun, ClipCandidate, Episode, TranscriptSegment
+from app.models import ClipCandidate, Episode, TranscriptSegment
 from app.schemas.api import AnalysisRequest
 from app.services import analysis as analysis_module
 from app.services import analysis_graph
@@ -37,16 +37,6 @@ async def test_analyze_episode_generates_default_episode_title(monkeypatch) -> N
                     end_seconds=60,
                     excerpt="AI strategy needs practical product outcomes.",
                     reasoning="A complete business insight for the audience.",
-                    score_parts={
-                        "icp_relevance": 80,
-                        "tkxel_alignment": 80,
-                        "hook_strength": 80,
-                        "virality_potential": 80,
-                        "business_value": 80,
-                        "guest_authority": 80,
-                        "topic_fit": 80,
-                        "audio_confidence": 80,
-                    },
                 )
             ],
             "test_graph",
@@ -66,10 +56,10 @@ async def test_analyze_episode_generates_default_episode_title(monkeypatch) -> N
         session.add_all([episode, segment])
         await session.commit()
 
-        run = await analyze_episode(session, episode.id, AnalysisRequest(mode="mock"))
+        result = await analyze_episode(session, episode.id, AnalysisRequest())
 
         await session.refresh(episode)
-        assert run.status == "completed"
+        assert result.status == "completed"
         assert episode.title == "Generated LLM Title"
         assert title_calls == [
             {"episode_id": "episode-a", "segment_count": 1, "provider": "azure_openai"}
@@ -91,16 +81,6 @@ async def test_analyze_episode_preserves_existing_outputs_and_continues_section_
                     end_seconds=150,
                     excerpt="A new output excerpt.",
                     reasoning="Another strong reason.",
-                    score_parts={
-                        "icp_relevance": 80,
-                        "tkxel_alignment": 80,
-                        "hook_strength": 80,
-                        "virality_potential": 80,
-                        "business_value": 80,
-                        "guest_authority": 80,
-                        "topic_fit": 80,
-                        "audio_confidence": 80,
-                    },
                 )
             ],
             "test_graph",
@@ -110,11 +90,9 @@ async def test_analyze_episode_preserves_existing_outputs_and_continues_section_
 
     async with sessionmaker() as session:
         episode = Episode(id="episode-a", title="Existing title", status="draft")
-        existing_run = AnalysisRun(id="run-existing", episode_id=episode.id, mode="mock", status="completed")
         existing_clip = ClipCandidate(
             id="clip-existing",
             episode_id=episode.id,
-            analysis_run_id=existing_run.id,
             clip_type="short",
             target_platform="linkedin",
             purpose="LinkedIn",
@@ -122,7 +100,6 @@ async def test_analyze_episode_preserves_existing_outputs_and_continues_section_
             status="recommended",
             start_seconds=0,
             end_seconds=60,
-            duration_seconds=60,
             excerpt="Existing output excerpt.",
             reasoning="Existing reason.",
             rank=2,
@@ -133,10 +110,10 @@ async def test_analyze_episode_preserves_existing_outputs_and_continues_section_
             end_seconds=180,
             text="AI strategy needs practical product outcomes for enterprise teams.",
         )
-        session.add_all([episode, existing_run, existing_clip, segment])
+        session.add_all([episode, existing_clip, segment])
         await session.commit()
 
-        await analyze_episode(session, episode.id, AnalysisRequest(mode="mock"))
+        await analyze_episode(session, episode.id, AnalysisRequest())
 
         clips = (
             await session.execute(

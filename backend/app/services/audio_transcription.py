@@ -127,18 +127,7 @@ def _segment_from_response(item: Any) -> ParsedSegment | None:
         start_seconds=round(max(0, start), 3),
         end_seconds=round(max(start + 1, end), 3),
         text=text,
-        confidence=_segment_confidence(item),
     )
-
-
-def _segment_confidence(item: Any) -> float | None:
-    avg_logprob = _response_value(item, "avg_logprob")
-    if avg_logprob is None:
-        return None
-    try:
-        return max(0.0, min(1.0, 1.0 + float(avg_logprob)))
-    except (TypeError, ValueError):
-        return None
 
 
 def _response_value(item: Any, key: str) -> Any:

@@ -5,48 +5,35 @@ from pydantic import ValidationError
 
 from app.schemas.api import AnalysisRequest
 from app.services.analysis import (
-    DraftClip,
-    PlatformMetadataDraft,
-    _context_terms,
-    _duration_range,
-    _langfuse_llm_input,
-    _langfuse_llm_output,
     _load_json_response,
     _supporting_document_payloads,
 )
-from app.services.analysis_graph import SECTION_SPECS, plan_section_jobs
-
-
-def test_default_duration_ranges() -> None:
-    request = AnalysisRequest()
-    assert _duration_range("short", request) == (30, 90)
-    assert _duration_range("highlight", request) == (180, 360)
-
-
-def test_custom_duration_overrides_defaults() -> None:
-    request = AnalysisRequest(duration_min_seconds=45, duration_max_seconds=120)
-    assert _duration_range("short", request) == (45, 120)
-    assert _duration_range("highlight", request) == (45, 120)
+from app.services import analysis_graph
+from app.services.analysis_graph import (
+    SECTION_SPECS,
+    SectionAnalysisError,
+    SectionJob,
+    _section_specialist,
+    plan_section_jobs,
+)
+from app.services.llm import langfuse_llm_input
 
 
 def test_load_json_response_recovers_complete_clip_objects() -> None:
     malformed = """
-{
-  "clips": [
-    {"source_candidate_id": "candidate_1", "clip_type": "short"}
-    {"source_candidate_id": "candidate_2", "clip_type": "highlight"}
-  ],
-  "summary": "Recovered response"
-}
+	{
+	  "clips": [
+	    {"start_seconds": 10, "clip_type": "short"}
+	    {"start_seconds": 120, "clip_type": "highlight"}
+	  ],
+	  "summary": "Recovered response"
+	}
 """
 
     parsed = _load_json_response(malformed)
 
     assert parsed["summary"] == "Recovered response"
-    assert [clip["source_candidate_id"] for clip in parsed["clips"]] == [
-        "candidate_1",
-        "candidate_2",
-    ]
+    assert [clip["start_seconds"] for clip in parsed["clips"]] == [10, 120]
 
 
 def test_langfuse_llm_input_includes_raw_messages_when_capture_enabled() -> None:
@@ -55,9 +42,12 @@ def test_langfuse_llm_input_includes_raw_messages_when_capture_enabled() -> None
         {"role": "system", "content": "system prompt"},
         {"role": "user", "content": "user prompt"},
     ]
-    payload = {"episode": {"id": "episode-1"}, "candidate_moments": [{"id": "candidate_1"}]}
+    payload = {
+        "episode": {"id": "episode-1"},
+        "transcript": {"segments": [{"start_seconds": 0, "end_seconds": 40, "text": "Clip text"}]},
+    }
 
-    trace_input = _langfuse_llm_input(settings, messages, payload)
+    trace_input = langfuse_llm_input(settings, messages, payload)
 
     assert trace_input["messages"] == messages
     assert trace_input["prompt_payload"] == payload
@@ -67,57 +57,12 @@ def test_langfuse_llm_input_hashes_messages_when_capture_disabled() -> None:
     settings = SimpleNamespace(langfuse_capture_llm_io=False, langfuse_max_llm_io_chars=250000)
     messages = [{"role": "user", "content": "sensitive transcript prompt"}]
 
-    trace_input = _langfuse_llm_input(settings, messages, {"candidate_moments": []})
+    trace_input = langfuse_llm_input(settings, messages, {"transcript": {"segments": []}})
 
     assert trace_input["capture_disabled"] is True
     assert trace_input["messages"][0]["content_length"] == len("sensitive transcript prompt")
     assert "content_sha256" in trace_input["messages"][0]
     assert "content" not in trace_input["messages"][0]
-
-
-def test_langfuse_llm_output_includes_raw_and_normalized_response() -> None:
-    settings = SimpleNamespace(langfuse_capture_llm_io=True, langfuse_max_llm_io_chars=250000)
-    draft = DraftClip(
-        clip_type="short",
-        moment_type="expert_insight",
-        start_seconds=10,
-        end_seconds=70,
-        excerpt="A useful clip excerpt.",
-        reasoning="Strong standalone business insight.",
-        score_parts={
-            "icp_relevance": 80,
-            "tkxel_alignment": 80,
-            "hook_strength": 80,
-            "virality_potential": 80,
-            "business_value": 80,
-            "guest_authority": 80,
-            "topic_fit": 80,
-            "audio_confidence": 80,
-        },
-        metadata_by_platform={
-            "linkedin": PlatformMetadataDraft(
-                title="Enterprise AI Lesson",
-                hook="The practical lesson",
-                caption="A grounded caption.",
-                soft_cta="Follow for more.",
-                business_cta="Talk to TKXEL.",
-                hashtags=["#AI"],
-            )
-        },
-    )
-
-    output = _langfuse_llm_output(
-        settings,
-        '{"clips": [], "summary": "ok"}',
-        {"clips": [], "summary": "ok"},
-        [draft],
-        "stop",
-    )
-
-    assert output["assistant_message"]["content"] == '{"clips": [], "summary": "ok"}'
-    assert output["parsed_json"]["summary"] == "ok"
-    assert output["normalized_clips"][0]["excerpt"] == "A useful clip excerpt."
-    assert output["normalized_clips"][0]["platform_metadata"]["linkedin"]["title"] == "Enterprise AI Lesson"
 
 
 def test_supporting_document_payloads_include_trimmed_extracted_text() -> None:
@@ -136,21 +81,6 @@ def test_supporting_document_payloads_include_trimmed_extracted_text() -> None:
     assert payloads[0]["content_type"] == "application/pdf"
     assert payloads[0]["text_excerpt"].startswith("AI governance strategy")
     assert len(payloads[0]["text_excerpt"]) < len(document.extracted_text)
-
-
-def test_context_terms_include_supporting_document_text() -> None:
-    episode = SimpleNamespace(
-        title="Enterprise AI",
-        guest_role=None,
-        guest_company=None,
-    )
-    document = SimpleNamespace(extracted_text="Revenue architecture modernization plan")
-
-    terms = _context_terms(episode, None, AnalysisRequest(), [document])
-
-    assert "revenue" in terms
-    assert "architecture" in terms
-    assert "modernization" in terms
 
 
 def test_analysis_request_defaults_to_three_per_enabled_section() -> None:
@@ -191,15 +121,6 @@ def test_section_jobs_use_per_section_custom_durations() -> None:
     ]
 
 
-def test_section_jobs_keep_legacy_global_duration_override() -> None:
-    request = AnalysisRequest(duration_min_seconds=40, duration_max_seconds=80)
-
-    jobs = plan_section_jobs(request)
-
-    assert jobs
-    assert {(job.spec.min_seconds, job.spec.max_seconds) for job in jobs} == {(40, 80)}
-
-
 def test_section_duration_rejects_min_greater_than_max() -> None:
     with pytest.raises(ValidationError):
         AnalysisRequest(
@@ -220,3 +141,120 @@ def test_section_prompt_specs_are_specialized() -> None:
     assert SECTION_SPECS["youtube_shorts"].focus
     assert SECTION_SPECS["linkedin"].min_seconds == 45
     assert SECTION_SPECS["highlights"].clip_type == "highlight"
+
+
+@pytest.mark.asyncio
+async def test_section_specialist_raises_when_llm_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_call_langchain_chat(**_kwargs):
+        raise RuntimeError("provider unavailable")
+
+    monkeypatch.setattr(analysis_graph, "call_langchain_chat", fake_call_langchain_chat)
+
+    with pytest.raises(SectionAnalysisError, match="TikTok section LLM failed"):
+        await _section_specialist(_section_state())
+
+
+@pytest.mark.asyncio
+async def test_section_specialist_raises_when_llm_returns_no_usable_clips(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fake_call_langchain_chat(**_kwargs):
+        return SimpleNamespace(content='{"clips": []}')
+
+    monkeypatch.setattr(analysis_graph, "call_langchain_chat", fake_call_langchain_chat)
+
+    with pytest.raises(SectionAnalysisError, match="returned no usable clips"):
+        await _section_specialist(_section_state())
+
+
+@pytest.mark.asyncio
+async def test_section_specialist_selects_directly_from_transcript(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fake_call_langchain_chat(**kwargs):
+        payload = kwargs["payload"]
+        assert "candidate_moments" not in payload
+        assert payload["transcript"]["segments"][0]["text"].startswith("AI strategy")
+        return SimpleNamespace(
+            content="""
+            {
+              "clips": [
+                {
+                  "clip_type": "short",
+                  "moment_type": "expert_insight",
+                  "start_seconds": 0,
+                  "end_seconds": 40,
+                  "reasoning": "Strong direct transcript selection.",
+                  "platform_metadata": {
+                    "tiktok": {
+                      "title": "Practical AI Strategy",
+                      "hook": "Most AI plans miss this",
+                      "caption": "A grounded AI strategy moment.",
+                      "soft_cta": "Watch the full conversation.",
+                      "business_cta": "Talk to TKXEL.",
+                      "hashtags": ["#AI"],
+                      "thumbnail_concepts": [],
+                      "risk_flags": []
+                    }
+                  }
+                }
+              ]
+            }
+            """
+        )
+
+    monkeypatch.setattr(analysis_graph, "call_langchain_chat", fake_call_langchain_chat)
+
+    result = await _section_specialist(_section_state())
+
+    section_result = result["section_results"][0]
+    assert section_result.source == "llm_transcript"
+    draft = section_result.drafts[0]
+    assert draft.target_platform == "tiktok"
+    assert draft.start_seconds == 0
+    assert draft.end_seconds == 40
+    assert "AI strategy" in draft.excerpt
+    assert draft.metadata_by_platform["tiktok"].title == "Practical AI Strategy"
+
+
+def _section_state():
+    return {
+        "episode": SimpleNamespace(
+            id="episode-1",
+            title="Enterprise AI",
+            recording_date=None,
+        ),
+        "context": None,
+        "segments": [
+            SimpleNamespace(
+                speaker="Guest",
+                start_seconds=0,
+                end_seconds=20,
+                text="AI strategy needs clear product outcomes before any model choice.",
+            ),
+            SimpleNamespace(
+                speaker="Guest",
+                start_seconds=20,
+                end_seconds=45,
+                text="The practical lesson is to tie governance, data, and delivery to business value.",
+            ),
+            SimpleNamespace(
+                speaker="Host",
+                start_seconds=45,
+                end_seconds=90,
+                text="That gives technology leaders a sharper way to evaluate platform decisions.",
+            ),
+        ],
+        "request": AnalysisRequest(
+            sections={
+                "tiktok": {"enabled": True, "target_count": 1},
+                "instagram_reels": {"enabled": False, "target_count": 3},
+                "youtube_shorts": {"enabled": False, "target_count": 3},
+                "linkedin": {"enabled": False, "target_count": 3},
+                "highlights": {"enabled": False, "target_count": 3},
+            },
+        ),
+        "supporting_documents": [],
+        "section_job": SectionJob(spec=SECTION_SPECS["tiktok"], target_count=1),
+        "section_results": [],
+    }

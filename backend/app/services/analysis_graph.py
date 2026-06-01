@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import operator
 from dataclasses import dataclass, replace
-from pathlib import Path
 from typing import Annotated, Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -19,7 +18,6 @@ from app.services.analysis import (
     DraftClip,
     PlatformMetadataDraft,
     _clip_text,
-    _coerce_float,
     _is_duplicate_window,
     _load_json_response,
     _safe_moment_type,
@@ -34,6 +32,7 @@ from app.services.llm import (
 
 
 SECTION_ORDER = ("tiktok", "instagram_reels", "youtube_shorts", "linkedin", "highlights")
+TRANSCRIPT_SEGMENT_TEXT_LIMIT = 700
 
 
 @dataclass(frozen=True)
@@ -61,14 +60,16 @@ class SectionResult:
     error: str | None = None
 
 
+class SectionAnalysisError(RuntimeError):
+    """Raised when a section specialist cannot produce provider-backed outputs."""
+
+
 class SectionGraphState(TypedDict, total=False):
     episode: Episode
     context: EpisodeContext | None
     segments: list[TranscriptSegment]
     request: AnalysisRequest
-    media_path: Path | None
     supporting_documents: list[Asset]
-    candidate_drafts: list[DraftClip]
     section_jobs: list[SectionJob]
     section_job: SectionJob
     section_results: Annotated[list[SectionResult], operator.add]
@@ -130,8 +131,6 @@ async def run_section_analysis(
     context: EpisodeContext | None,
     segments: list[TranscriptSegment],
     request: AnalysisRequest,
-    media_path: Path | None,
-    heuristic_drafts: list[DraftClip],
     supporting_documents: list[Asset],
 ) -> tuple[list[DraftClip], str]:
     graph = _build_section_graph()
@@ -142,9 +141,7 @@ async def run_section_analysis(
             "context": context,
             "segments": segments,
             "request": request,
-            "media_path": media_path,
             "supporting_documents": supporting_documents,
-            "candidate_drafts": heuristic_drafts,
             "section_results": [],
         },
         {
@@ -163,9 +160,6 @@ def plan_section_jobs(request: AnalysisRequest) -> list[SectionJob]:
             continue
         spec = SECTION_SPECS[key]
         min_seconds, max_seconds = ANALYSIS_SECTION_DURATION_DEFAULTS[key]
-        if request.duration_min_seconds and request.duration_max_seconds:
-            min_seconds = request.duration_min_seconds
-            max_seconds = request.duration_max_seconds
         if config.duration_min_seconds is not None:
             min_seconds = config.duration_min_seconds
         if config.duration_max_seconds is not None:
@@ -182,13 +176,11 @@ def plan_section_jobs(request: AnalysisRequest) -> list[SectionJob]:
 def _build_section_graph():
     builder = StateGraph(SectionGraphState)
     builder.add_node("load_inputs", _load_inputs)
-    builder.add_node("build_candidates", _build_candidates)
     builder.add_node("plan_sections", _plan_sections)
     builder.add_node("section_specialist", _section_specialist)
     builder.add_node("merge_results", _merge_results)
     builder.add_edge(START, "load_inputs")
-    builder.add_edge("load_inputs", "build_candidates")
-    builder.add_edge("build_candidates", "plan_sections")
+    builder.add_edge("load_inputs", "plan_sections")
     builder.add_conditional_edges("plan_sections", _fan_out_sections, ["section_specialist"])
     builder.add_edge("section_specialist", "merge_results")
     builder.add_edge("merge_results", END)
@@ -197,10 +189,6 @@ def _build_section_graph():
 
 def _load_inputs(state: SectionGraphState) -> dict[str, Any]:
     return {}
-
-
-def _build_candidates(state: SectionGraphState) -> dict[str, Any]:
-    return {"candidate_drafts": sorted(state["candidate_drafts"], key=lambda item: item.total_score, reverse=True)}
 
 
 def _plan_sections(state: SectionGraphState) -> dict[str, Any]:
@@ -215,53 +203,41 @@ def _fan_out_sections(state: SectionGraphState) -> list[Send]:
 
 async def _section_specialist(state: SectionGraphState) -> dict[str, Any]:
     job = state["section_job"]
-    candidates, candidate_map = _section_candidate_payloads(state["candidate_drafts"], job)
-    if not candidates:
-        result = SectionResult(
-            key=job.spec.key,
-            drafts=_fallback_for_section(job, state["candidate_drafts"]),
-            source="heuristic_fallback",
-            error="No candidates matched section constraints",
-        )
-        return {"section_results": [result]}
-
-    if state["request"].mode == "mock":
-        return {
-            "section_results": [
-                SectionResult(
-                    key=job.spec.key,
-                    drafts=_fallback_for_section(job, state["candidate_drafts"]),
-                    source="heuristic",
-                )
-            ]
-        }
-
     try:
-        drafts = await _call_section_llm(state, job, candidates, candidate_map)
+        drafts = await _call_section_llm(state, job)
     except Exception as exc:
-        if state["request"].mode == "openai":
-            raise
-        logger.warning("Section LLM failed section={} error={}", job.spec.key, exc)
-        drafts = []
-        error = str(exc)
-    else:
-        error = None
+        logger.exception(
+            "Section LLM failed episode_id={} section={} error={}",
+            state["episode"].id,
+            job.spec.key,
+            exc,
+        )
+        raise SectionAnalysisError(f"{job.spec.purpose} section LLM failed: {exc}") from exc
 
-    source = "llm"
     if not drafts:
-        drafts = _fallback_for_section(job, state["candidate_drafts"])
-        source = "heuristic_fallback"
-    return {"section_results": [SectionResult(key=job.spec.key, drafts=drafts, source=source, error=error)]}
+        message = f"{job.spec.purpose} section LLM returned no usable clips."
+        logger.error(
+            "Section analysis failed episode_id={} section={} transcript_segments={} error={}",
+            state["episode"].id,
+            job.spec.key,
+            len(state["segments"]),
+            message,
+        )
+        raise SectionAnalysisError(message)
+
+    return {
+        "section_results": [
+            SectionResult(key=job.spec.key, drafts=drafts, source="llm_transcript")
+        ]
+    }
 
 
 async def _call_section_llm(
     state: SectionGraphState,
     job: SectionJob,
-    candidates: list[dict[str, Any]],
-    candidate_map: dict[str, DraftClip],
 ) -> list[DraftClip]:
     settings = get_settings()
-    payload = _section_payload(state, job, candidates)
+    payload = _section_payload(state, job)
     system_text = section_system_prompt(purpose=job.spec.purpose, focus=job.spec.focus)
     user_text = section_user_prompt(payload)
     messages = [
@@ -277,15 +253,15 @@ async def _call_section_llm(
         "provider": state["request"].ai_provider,
         "prompt_version": SECTION_PROMPT_VERSION,
         "target_count": job.target_count,
-        "candidate_count": len(candidates),
+        "transcript_segment_count": len(state["segments"]),
         "capture_llm_io": settings.langfuse_capture_llm_io,
     }
 
     logger.info(
-        "Calling section LLM episode_id={} section={} candidate_count={}",
+        "Calling section LLM episode_id={} section={} transcript_segments={}",
         state["episode"].id,
         job.spec.key,
-        len(candidates),
+        len(state["segments"]),
     )
     result = await call_langchain_chat(
         operation="section_analysis_llm",
@@ -300,7 +276,7 @@ async def _call_section_llm(
         prompt_version=f"{LLM_PROMPT_VERSION}:{SECTION_PROMPT_VERSION}",
     )
     parsed = _load_json_response(result.content)
-    drafts = _section_drafts_from_response(parsed, candidate_map, job, state["media_path"])
+    drafts = _section_drafts_from_response(parsed, job, state["segments"])
     logger.info(
         "Section LLM response parsed episode_id={} section={} valid_output_count={}",
         state["episode"].id,
@@ -319,43 +295,11 @@ def _merge_results(state: SectionGraphState) -> dict[str, Any]:
     source_parts = [f"{result.key}:{result.source}" for result in results]
     return {
         "final_drafts": final_drafts,
-        "analysis_source": f"langgraph_azure({', '.join(source_parts)})",
+        "analysis_source": f"langgraph_{state['request'].ai_provider}({', '.join(source_parts)})",
     }
 
 
-def _section_candidate_payloads(
-    drafts: list[DraftClip], job: SectionJob
-) -> tuple[list[dict[str, Any]], dict[str, DraftClip]]:
-    matching = [
-        draft
-        for draft in drafts
-        if draft.clip_type == job.spec.clip_type
-        and job.spec.min_seconds <= draft.duration_seconds <= job.spec.max_seconds
-    ]
-    if not matching:
-        matching = [draft for draft in drafts if draft.clip_type == job.spec.clip_type]
-    limit = min(max(job.target_count * 5, 12), 40)
-    candidates: list[dict[str, Any]] = []
-    candidate_map: dict[str, DraftClip] = {}
-    for index, draft in enumerate(matching[:limit], start=1):
-        candidate_id = f"{job.spec.key}_candidate_{index}"
-        candidate_map[candidate_id] = draft
-        candidates.append(
-            {
-                "id": candidate_id,
-                "clip_type": draft.clip_type,
-                "moment_type": draft.moment_type,
-                "start_seconds": draft.start_seconds,
-                "end_seconds": draft.end_seconds,
-                "duration_seconds": draft.duration_seconds,
-                "excerpt": _clip_text(draft.excerpt, 1200),
-                "heuristic_reasoning": draft.reasoning,
-            }
-        )
-    return candidates, candidate_map
-
-
-def _section_payload(state: SectionGraphState, job: SectionJob, candidates: list[dict[str, Any]]) -> dict[str, Any]:
+def _section_payload(state: SectionGraphState, job: SectionJob) -> dict[str, Any]:
     return {
         "section": {
             "key": job.spec.key,
@@ -370,9 +314,6 @@ def _section_payload(state: SectionGraphState, job: SectionJob, candidates: list
         "episode": {
             "id": state["episode"].id,
             "title": state["episode"].title,
-            "guest_name": state["episode"].guest_name,
-            "guest_role": state["episode"].guest_role,
-            "guest_company": state["episode"].guest_company,
             "recording_date": state["episode"].recording_date,
         },
         "context": _context_payload(state["context"]),
@@ -380,9 +321,9 @@ def _section_payload(state: SectionGraphState, job: SectionJob, candidates: list
         "transcript": {
             "segment_count": len(state["segments"]),
             "duration_seconds": round(state["segments"][-1].end_seconds, 3) if state["segments"] else 0,
+            "segments": _transcript_payloads(state["segments"]),
         },
         "supporting_documents": _supporting_document_payloads(state["supporting_documents"]),
-        "candidate_moments": candidates,
     }
 
 
@@ -390,22 +331,32 @@ def _context_payload(context: EpisodeContext | None) -> dict[str, Any]:
     if context is None:
         return {}
     return {
+        "guest_name": context.guest_name,
+        "guest_role": context.guest_role,
+        "guest_company": context.guest_company,
         "icp": context.icp,
-        "target_audience": context.target_audience,
-        "audience_pain_points": context.audience_pain_points,
         "hot_topic": context.hot_topic,
-        "business_objectives": context.business_objectives,
         "episode_plan": context.episode_plan,
-        "preferred_platforms": context.preferred_platforms,
-        "editor_notes": context.editor_notes,
     }
+
+
+def _transcript_payloads(segments: list[TranscriptSegment]) -> list[dict[str, Any]]:
+    return [
+        {
+            "index": index,
+            "speaker": segment.speaker,
+            "start_seconds": round(segment.start_seconds, 3),
+            "end_seconds": round(segment.end_seconds, 3),
+            "text": _clip_text(segment.text, TRANSCRIPT_SEGMENT_TEXT_LIMIT),
+        }
+        for index, segment in enumerate(segments, start=1)
+    ]
 
 
 def _section_drafts_from_response(
     payload: dict[str, Any],
-    candidate_map: dict[str, DraftClip],
     job: SectionJob,
-    media_path: Path | None,
+    segments: list[TranscriptSegment],
 ) -> list[DraftClip]:
     raw_clips = payload.get("clips")
     if not isinstance(raw_clips, list):
@@ -415,52 +366,81 @@ def _section_drafts_from_response(
     for raw in raw_clips:
         if not isinstance(raw, dict):
             continue
-        source_id = str(raw.get("source_candidate_id") or raw.get("candidate_id") or "")
-        source = candidate_map.get(source_id)
-        if source is None:
-            logger.warning("Skipping section clip with unknown source_candidate_id={}", source_id)
-            continue
-        window = _coerce_section_window(raw, source, job)
+        window = _coerce_section_window(raw, segments, job)
         if window is None:
             continue
         start, end = window
+        transcript_excerpt = _transcript_excerpt_for_window(segments, start, end)
+        if not transcript_excerpt:
+            logger.warning(
+                "Skipping section clip with no overlapping transcript section={} start={} end={}",
+                job.spec.key,
+                start,
+                end,
+            )
+            continue
         metadata = _metadata_for_section(raw.get("platform_metadata"), job)
         draft = DraftClip(
             clip_type=job.spec.clip_type,
             target_platform=job.spec.target_platform,
             purpose=job.spec.purpose,
-            moment_type=_safe_moment_type(str(raw.get("moment_type") or source.moment_type)),
+            moment_type=_safe_moment_type(str(raw.get("moment_type") or "expert_insight")),
             start_seconds=round(start, 3),
             end_seconds=round(end, 3),
-            excerpt=_clip_text(str(raw.get("excerpt") or source.excerpt), 1200) or source.excerpt,
-            reasoning=_clip_text(str(raw.get("reasoning") or source.reasoning), 700),
-            score_parts=source.score_parts,
+            excerpt=transcript_excerpt,
+            reasoning=_clip_text(str(raw.get("reasoning") or "Selected by the section specialist."), 700),
             metadata_by_platform=metadata,
         )
         if not _is_duplicate_window(drafts, draft.clip_type, draft.start_seconds, draft.end_seconds):
             drafts.append(draft)
         if len(drafts) >= job.target_count:
             break
-    return sorted(drafts, key=lambda item: item.total_score, reverse=True)
+    return drafts
 
 
-def _coerce_section_window(raw: dict[str, Any], source: DraftClip, job: SectionJob) -> tuple[float, float] | None:
-    start = _coerce_float(raw.get("start_seconds"), source.start_seconds)
-    end = _coerce_float(raw.get("end_seconds"), source.end_seconds)
-    start = max(source.start_seconds, min(start, source.end_seconds - 1))
-    end = max(start + 1, min(end, source.end_seconds))
+def _coerce_section_window(
+    raw: dict[str, Any], segments: list[TranscriptSegment], job: SectionJob
+) -> tuple[float, float] | None:
+    if not segments:
+        return None
+    transcript_start = max(0.0, segments[0].start_seconds)
+    transcript_end = max(segment.end_seconds for segment in segments)
+    start = _optional_float(raw.get("start_seconds"))
+    end = _optional_float(raw.get("end_seconds"))
+    if start is None or end is None:
+        logger.warning("Skipping section clip missing timestamps section={}", job.spec.key)
+        return None
+    start = max(transcript_start, min(start, transcript_end - 1))
+    end = max(start + 1, min(end, transcript_end))
     duration = end - start
     if job.spec.min_seconds <= duration <= job.spec.max_seconds:
         return start, end
-    if job.spec.min_seconds <= source.duration_seconds <= job.spec.max_seconds:
-        return source.start_seconds, source.end_seconds
     logger.warning(
-        "Skipping section clip outside duration constraints section={} duration={} source_duration={}",
+        "Skipping section clip outside duration constraints section={} duration={} min={} max={}",
         job.spec.key,
         duration,
-        source.duration_seconds,
+        job.spec.min_seconds,
+        job.spec.max_seconds,
     )
     return None
+
+
+def _transcript_excerpt_for_window(
+    segments: list[TranscriptSegment], start_seconds: float, end_seconds: float
+) -> str:
+    texts = [
+        f"{segment.speaker + ': ' if segment.speaker else ''}{segment.text}"
+        for segment in segments
+        if segment.end_seconds > start_seconds and segment.start_seconds < end_seconds
+    ]
+    return _clip_text(" ".join(texts), 1200)
+
+
+def _optional_float(value: object) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _metadata_for_section(value: object, job: SectionJob) -> dict[str, PlatformMetadataDraft]:
@@ -488,40 +468,6 @@ def _metadata_for_section(value: object, job: SectionJob) -> dict[str, PlatformM
             risk_flags=_list_of_strings(raw.get("risk_flags"), limit=8),
         )
     }
-
-
-def _fallback_for_section(job: SectionJob, drafts: list[DraftClip]) -> list[DraftClip]:
-    matching = [
-        draft
-        for draft in drafts
-        if draft.clip_type == job.spec.clip_type
-        and job.spec.min_seconds <= draft.duration_seconds <= job.spec.max_seconds
-    ]
-    if not matching:
-        matching = [draft for draft in drafts if draft.clip_type == job.spec.clip_type]
-    selected: list[DraftClip] = []
-    for draft in sorted(matching, key=lambda item: item.total_score, reverse=True):
-        if len(selected) >= job.target_count:
-            break
-        start = draft.start_seconds
-        end = min(draft.end_seconds, start + job.spec.max_seconds)
-        if end - start < job.spec.min_seconds:
-            continue
-        candidate = replace(
-            draft,
-            target_platform=job.spec.target_platform,
-            purpose=job.spec.purpose,
-            start_seconds=round(start, 3),
-            end_seconds=round(end, 3),
-            reasoning=(
-                f"{draft.reasoning} Selected by {job.spec.purpose} fallback using section-specific "
-                "heuristic scoring."
-            ),
-            metadata_by_platform={},
-        )
-        if not _is_duplicate_window(selected, candidate.clip_type, candidate.start_seconds, candidate.end_seconds):
-            selected.append(candidate)
-    return selected
 
 
 def _normalize_hashtags(value: object) -> list[str]:

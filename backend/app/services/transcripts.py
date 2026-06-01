@@ -26,7 +26,6 @@ class ParsedSegment:
     start_seconds: float
     end_seconds: float
     text: str
-    confidence: float | None = None
 
 
 def timestamp_to_seconds(raw: str) -> float:
@@ -180,7 +179,6 @@ def _parse_untimed_text(content: str) -> list[ParsedSegment]:
                 start_seconds=cursor,
                 end_seconds=cursor + duration,
                 text=text,
-                confidence=0.35,
             )
         )
         cursor += duration
@@ -203,7 +201,6 @@ def _finalize_end_times(segments: list[ParsedSegment]) -> list[ParsedSegment]:
                 start_seconds=round(segment.start_seconds, 3),
                 end_seconds=round(end, 3),
                 text=segment.text,
-                confidence=segment.confidence,
             )
         )
     return finalized

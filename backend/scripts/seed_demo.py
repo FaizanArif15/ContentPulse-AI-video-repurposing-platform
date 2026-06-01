@@ -39,9 +39,6 @@ async def main() -> None:
             episode = Episode(
                 owner_user_id=owner_user_id,
                 title=DEMO_TITLE,
-                guest_name="Dr. Seth Dobrin",
-                guest_role="Founder and CEO",
-                guest_company="Qantm AI",
                 recording_date="2024-11-25",
                 status="draft",
             )
@@ -50,14 +47,12 @@ async def main() -> None:
             session.add(
                 EpisodeContext(
                     episode_id=episode.id,
+                    guest_name="Dr. Seth Dobrin",
+                    guest_role="Founder and CEO",
+                    guest_company="Qantm AI",
                     icp="B2B technology leaders, founders, and enterprise teams exploring responsible AI.",
-                    target_audience="Executives and senior product/data leaders.",
-                    audience_pain_points="AI risk, governance, cultural bias, global representation, cost, and ROI.",
                     hot_topic="Technological colonialism and AI homogenization",
-                    business_objectives="Grow BetterTech's audience and create credible AI strategy conversations.",
                     episode_plan="Find strong shorts and deeper highlights from Dr. Seth's AI governance discussion.",
-                    preferred_platforms=["youtube_shorts", "tiktok", "instagram_reels", "linkedin"],
-                    editor_notes="Keep the framing direct but brand-safe. Avoid overclaiming.",
                 )
             )
             for path, asset_type, content_type, is_primary in [
@@ -81,7 +76,6 @@ async def main() -> None:
                             content_type=content_type,
                             path=str(path),
                             extracted_text=extract_text(path, content_type),
-                            tags=["demo"],
                             is_primary=is_primary,
                         )
                     )
@@ -98,7 +92,6 @@ async def main() -> None:
                             start_seconds=segment.start_seconds,
                             end_seconds=segment.end_seconds,
                             text=segment.text,
-                            confidence=segment.confidence,
                         )
                     )
             else:
@@ -120,11 +113,14 @@ async def main() -> None:
             session,
             episode.id,
             AnalysisRequest(
-                clip_types=["short", "highlight"],
-                target_clip_count=10,
-                platforms=["youtube_shorts", "tiktok", "instagram_reels", "linkedin"],
                 custom_instructions="Prioritize AI governance, cultural bias, business impact, and sharp executive hooks.",
-                mode="mock",
+                sections={
+                    "tiktok": {"enabled": True, "target_count": 3},
+                    "instagram_reels": {"enabled": True, "target_count": 3},
+                    "youtube_shorts": {"enabled": True, "target_count": 3},
+                    "linkedin": {"enabled": True, "target_count": 3},
+                    "highlights": {"enabled": True, "target_count": 2},
+                },
             ),
         )
         logger.info("Seeded demo episode episode_id={}", episode.id)
