@@ -527,7 +527,7 @@ label {
 .metrics-strip {
   display: grid;
   gap: 12px;
-  grid-template-columns: repeat(2, minmax(160px, 1fr));
+  grid-template-columns: repeat(3, minmax(160px, 1fr));
   margin-bottom: 16px;
 }
 
@@ -625,6 +625,27 @@ label {
   border-top: 1px solid var(--line);
   margin-top: 14px;
   padding-top: 14px;
+}
+
+.transcript-upload-block {
+  margin-top: 16px;
+}
+
+.selected-file-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.selected-file-list span {
+  background: var(--panel-soft);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  padding: 5px 8px;
 }
 
 .asset-upload-grid {
@@ -849,7 +870,6 @@ label {
 }
 
 .toggle-grid,
-.platforms,
 .section-grid {
   display: grid;
   gap: 8px;
@@ -858,7 +878,6 @@ label {
 }
 
 .toggle-grid label,
-.platforms label,
 .section-row {
   align-items: center;
   background: var(--panel-soft);
@@ -872,7 +891,6 @@ label {
 }
 
 .toggle-grid input,
-.platforms input,
 .section-row input[type="checkbox"] {
   accent-color: var(--accent);
   min-height: auto;
@@ -1028,7 +1046,7 @@ label {
   display: block;
 }
 
-.rank {
+.output-number {
   align-items: center;
   background: var(--accent-soft);
   border: 1px solid var(--accent-line);
@@ -1088,13 +1106,6 @@ label {
 
 .metadata-card p {
   margin: 0;
-}
-
-.metadata-actions {
-  border-left: 2px solid var(--accent-line);
-  display: grid;
-  gap: 4px;
-  padding-left: 8px;
 }
 
 .render-options {
@@ -1354,7 +1365,6 @@ label {
   .metrics-strip,
   .two-col,
   .toggle-grid,
-  .platforms,
   .asset-upload-grid,
   .section-grid,
   .metadata-tabs {

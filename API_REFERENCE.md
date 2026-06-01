@@ -130,12 +130,6 @@ Returns `{ "status": "ok" }`. The backend revokes the current token for the runn
 
 ## Common Values
 
-Clip types:
-
-```json
-["short", "highlight"]
-```
-
 Clip statuses:
 
 ```json
@@ -146,12 +140,6 @@ Output section keys:
 
 ```json
 ["tiktok", "instagram_reels", "youtube_shorts", "linkedin", "highlights"]
-```
-
-Metadata platforms:
-
-```json
-["youtube_shorts", "tiktok", "instagram_reels", "linkedin", "generic"]
 ```
 
 Render types:
@@ -166,12 +154,6 @@ AI providers:
 ["azure_openai", "openai"]
 ```
 
-Analysis modes:
-
-```json
-["mock", "hybrid", "openai"]
-```
-
 ## Response Models
 
 ### EpisodeRead
@@ -180,11 +162,16 @@ Analysis modes:
 {
   "id": "uuid",
   "title": "Episode title",
-  "guest_name": "Dr. Seth Dobrin",
-  "guest_role": "Founder and CEO",
-  "guest_company": "Qantm AI",
   "recording_date": "2024-11-25",
   "status": "draft",
+  "context": {
+    "guest_name": "Dr. Seth Dobrin",
+    "guest_role": "Founder and CEO",
+    "guest_company": "Qantm AI",
+    "icp": "B2B technology leaders",
+    "hot_topic": "AI governance",
+    "episode_plan": "Find strong shorts and deeper highlights"
+  },
   "clip_count": 0,
   "asset_count": 0,
   "media_asset_count": 0,
@@ -200,8 +187,6 @@ Analysis modes:
   "asset_type": "video",
   "filename": "episode.mp4",
   "content_type": "video/mp4",
-  "tags": ["demo"],
-  "is_primary": true,
   "has_extracted_text": false
 }
 ```
@@ -212,34 +197,18 @@ Analysis modes:
 {
   "id": "uuid",
   "episode_id": "uuid",
-  "clip_type": "short",
   "target_platform": "youtube_shorts",
-  "purpose": "YouTube Shorts",
-  "moment_type": "expert_insight",
   "status": "recommended",
   "start_seconds": 246.0,
   "end_seconds": 318.0,
   "duration_seconds": 72.0,
   "excerpt": "Transcript excerpt...",
   "reasoning": "Why this clip matters...",
-  "rank": 1,
   "metadata": [
     {
-      "platform": "youtube_shorts",
       "title": "A sharp BetterTech insight on AI strategy",
-      "hook": "What if the strongest moment...",
       "caption": "Caption text...",
-      "soft_cta": "Watch the full BetterTech conversation...",
-      "business_cta": "Talk to TKXEL...",
-      "hashtags": ["#BetterTech", "#AI"],
-      "pinned_comment": "Which part should leaders debate next?",
-      "thumbnail_concepts": [
-        {
-          "headline": "A sharp BetterTech insight",
-          "layout": "Guest headshot left..."
-        }
-      ],
-      "risk_flags": []
+      "hashtags": ["#BetterTech", "#AI"]
     }
   ],
   "rendered_clips": [
@@ -315,7 +284,7 @@ Output:
 }
 ```
 
-LLM-backed analysis creates a Langfuse generation named `llm_clip_analysis`. When `capture_llm_io` is true, the generation input includes the exact system/user messages and prompt payload, and the output includes the raw assistant JSON, parsed JSON, normalized clips, token usage, retry metadata, provider, model, and prompt version.
+LLM-backed analysis creates Langfuse generations named `llm_section_analysis`. When `capture_llm_io` is true, generation input includes the exact system/user messages and prompt payload, and output includes the raw assistant JSON, token usage, retry metadata, provider, model, and prompt version.
 
 ## Episodes
 
@@ -332,11 +301,16 @@ Output:
   {
     "id": "uuid",
     "title": "Episode title",
-    "guest_name": "Guest name",
-    "guest_role": "Guest role",
-    "guest_company": "Guest company",
     "recording_date": "2024-11-25",
     "status": "analyzed",
+    "context": {
+      "guest_name": "Guest name",
+      "guest_role": "Guest role",
+      "guest_company": "Guest company",
+      "icp": "B2B tech leaders",
+      "hot_topic": "AI strategy",
+      "episode_plan": "Find strong shorts"
+    },
     "clip_count": 10,
     "asset_count": 4,
     "media_asset_count": 2,
@@ -354,9 +328,6 @@ Input JSON:
 ```json
 {
   "title": "Dr. Seth Dobrin - Preventing Global Tech Homogenization",
-  "guest_name": "Dr. Seth Dobrin",
-  "guest_role": "Founder and CEO",
-  "guest_company": "Qantm AI",
   "recording_date": "2024-11-25"
 }
 ```
@@ -370,7 +341,7 @@ Example:
 ```bash
 curl -X POST http://localhost:8100/api/episodes \
   -H "Content-Type: application/json" \
-  -d '{"title":"Demo Episode","guest_name":"Demo Guest"}'
+  -d '{"title":"Demo Episode"}'
 ```
 
 ### GET `/episodes/{episode_id}`
@@ -389,7 +360,7 @@ Errors:
 
 ### PATCH `/episodes/{episode_id}`
 
-Updates editable episode details. This is used by the episode details dialog for renaming and profile context changes.
+Updates editable episode details. This is used by the episode details dialog for the episode title and recording date.
 
 Path params:
 
@@ -400,14 +371,11 @@ Input JSON:
 ```json
 {
   "title": "Enterprise AI Governance with Dr. Seth Dobrin",
-  "guest_name": "Dr. Seth Dobrin",
-  "guest_role": "Founder and CEO",
-  "guest_company": "Qantm AI",
   "recording_date": "2024-11-25"
 }
 ```
 
-All fields are optional. Blank optional fields are stored as `null`; a blank title becomes `Untitled episode`.
+All fields are optional. A blank recording date is stored as `null`; a blank title becomes `Untitled episode`.
 
 Output: `EpisodeRead`
 
@@ -439,7 +407,7 @@ Errors:
 
 ### DELETE `/episodes/{episode_id}`
 
-Deletes one owned episode from history. Child records such as context, assets, transcript segments, analysis runs, clips, rendered clips, approval events, and export packs are removed through episode cascades.
+Deletes one owned episode from history. Child records such as context, assets, transcript segments, clips, rendered clips, and export packs are removed through episode cascades.
 
 Path params:
 
@@ -460,7 +428,7 @@ Errors:
 
 ### PATCH `/episodes/{episode_id}/context`
 
-Creates or updates business/editorial context for an episode.
+Creates or updates Intake context for an episode.
 
 Path params:
 
@@ -470,14 +438,12 @@ Input JSON:
 
 ```json
 {
+  "guest_name": "Dr. Seth Dobrin",
+  "guest_role": "Founder and CEO",
+  "guest_company": "Qantm AI",
   "icp": "B2B technology leaders and enterprise product teams",
-  "target_audience": "Executives evaluating AI strategy",
-  "audience_pain_points": "AI risk, unclear ROI, implementation cost",
   "hot_topic": "AI governance and business impact",
-  "business_objectives": "Grow BetterTech audience and create qualified conversations",
-  "episode_plan": "Find strong shorts and deeper highlights",
-  "preferred_platforms": ["youtube_shorts", "tiktok", "instagram_reels", "linkedin"],
-  "editor_notes": "Keep claims credible and specific."
+  "episode_plan": "Find strong shorts and deeper highlights"
 }
 ```
 
@@ -512,8 +478,6 @@ Form fields:
 
 - `file`: uploaded file, required
 - `asset_type`: string, required
-- `tags`: comma-separated tags, optional
-- `is_primary`: boolean, optional, default `false`
 
 Recommended `asset_type` values:
 
@@ -538,7 +502,6 @@ Example:
 ```bash
 curl -X POST http://localhost:8100/api/episodes/{episode_id}/assets \
   -F "asset_type=video" \
-  -F "is_primary=true" \
   -F "file=@episode.mp4"
 ```
 
@@ -643,10 +606,7 @@ Input JSON:
 ```json
 {
   "ai_provider": "azure_openai",
-  "duration_min_seconds": null,
-  "duration_max_seconds": null,
   "custom_instructions": "Focus on AI governance and avoid salesy outputs.",
-  "mode": "hybrid",
   "sections": {
     "tiktok": { "enabled": true, "target_count": 3, "duration_min_seconds": 30, "duration_max_seconds": 60 },
     "instagram_reels": { "enabled": true, "target_count": 3, "duration_min_seconds": 30, "duration_max_seconds": 75 },
@@ -662,9 +622,8 @@ Field notes:
 - `ai_provider`: defaults to `azure_openai`; section analysis uses Azure OpenAI
 - `sections`: enabled output sections, per-section target counts, and optional per-section duration ranges
 - `sections.*.duration_min_seconds` and `sections.*.duration_max_seconds`: custom timing for that section, in seconds
-- top-level `duration_min_seconds` and `duration_max_seconds`: legacy override used when per-section durations are omitted
 - `target_count`: 1 to 10 per section; defaults to 3
-- `mode`: `mock` uses local heuristics only, `hybrid` uses the LLM with heuristic fallback, and `openai` requires a provider-backed LLM call
+- Provider-backed section specialists select clips directly from transcript, context, and supporting documents. Provider errors or unusable LLM output fail the analysis.
 
 Default durations:
 
@@ -678,11 +637,9 @@ Output:
 
 ```json
 {
-  "id": "analysis-run-uuid",
   "episode_id": "episode-uuid",
   "status": "completed",
-  "mode": "hybrid",
-  "summary": "Generated 12 section outputs across tiktok, instagram_reels, youtube_shorts, linkedin using langgraph_azure(...).",
+  "summary": "Generated 12 section outputs across tiktok, instagram_reels, youtube_shorts, linkedin using langgraph_azure_openai(...).",
   "generated_clip_count": 12
 }
 ```
@@ -703,8 +660,7 @@ Path params:
 
 Query params:
 
-- `clip_type`: optional, `short` or `highlight`
-- `target_platform`: optional section key such as `tiktok`, `instagram_reels`, `youtube_shorts`, `linkedin`, or `generic`
+- `target_platform`: optional section key such as `tiktok`, `instagram_reels`, `youtube_shorts`, `linkedin`, or `highlights`
 - `status`: optional output status
 
 Output:
@@ -714,17 +670,13 @@ Output:
   {
     "id": "clip-uuid",
     "episode_id": "episode-uuid",
-    "clip_type": "short",
     "target_platform": "tiktok",
-    "purpose": "TikTok",
-    "moment_type": "hot_take",
     "status": "recommended",
     "start_seconds": 246.0,
     "end_seconds": 318.0,
     "duration_seconds": 72.0,
     "excerpt": "Transcript excerpt...",
     "reasoning": "Why this clip matters...",
-    "rank": 1,
     "metadata": [],
     "rendered_clips": []
   }
@@ -734,7 +686,7 @@ Output:
 Example:
 
 ```bash
-curl "http://localhost:8100/api/episodes/{episode_id}/clips?clip_type=short&status=recommended"
+curl "http://localhost:8100/api/episodes/{episode_id}/clips?target_platform=tiktok&status=recommended"
 ```
 
 ### GET `/clips/{clip_id}`
@@ -753,7 +705,7 @@ Errors:
 
 ### PATCH `/clips/{clip_id}/status`
 
-Approves or rejects a clip. Also creates an approval event.
+Updates an output status, such as approved or rejected.
 
 Path params:
 
@@ -763,9 +715,7 @@ Input JSON:
 
 ```json
 {
-  "status": "approved",
-  "user_name": "Demo Reviewer",
-  "comments": "Strong hook for LinkedIn and Shorts."
+  "status": "approved"
 }
 ```
 
@@ -852,19 +802,6 @@ Output:
   "id": "export-pack-uuid",
   "status": "completed",
   "filename": "Episode-title-handoff.zip",
-  "manifest": {
-    "episode_id": "episode-uuid",
-    "title": "Episode title",
-    "clip_count": 5,
-    "clips": [
-      {
-        "id": "clip-uuid",
-        "clip_type": "short",
-        "start": "04:06.000",
-        "end": "05:18.000"
-      }
-    ]
-  },
   "error": null
 }
 ```
@@ -905,7 +842,7 @@ Errors:
 ```bash
 curl -X POST http://localhost:8100/api/episodes \
   -H "Content-Type: application/json" \
-  -d '{"title":"Demo Episode","guest_name":"Demo Guest"}'
+  -d '{"title":"Demo Episode"}'
 ```
 
 2. Save context:
@@ -913,7 +850,7 @@ curl -X POST http://localhost:8100/api/episodes \
 ```bash
 curl -X PATCH http://localhost:8100/api/episodes/{episode_id}/context \
   -H "Content-Type: application/json" \
-  -d '{"icp":"B2B tech leaders","hot_topic":"AI strategy"}'
+  -d '{"guest_name":"Demo Guest","icp":"B2B tech leaders","hot_topic":"AI strategy"}'
 ```
 
 3. Upload media asset:
@@ -921,7 +858,6 @@ curl -X PATCH http://localhost:8100/api/episodes/{episode_id}/context \
 ```bash
 curl -X POST http://localhost:8100/api/episodes/{episode_id}/assets \
   -F "asset_type=video" \
-  -F "is_primary=true" \
   -F "file=@episode.mp4"
 ```
 
@@ -937,7 +873,7 @@ curl -X POST http://localhost:8100/api/episodes/{episode_id}/transcript \
 ```bash
 curl -X POST http://localhost:8100/api/episodes/{episode_id}/analyze \
   -H "Content-Type: application/json" \
-  -d '{"ai_provider":"azure_openai","mode":"hybrid","sections":{"tiktok":{"enabled":true,"target_count":3,"duration_min_seconds":30,"duration_max_seconds":60},"instagram_reels":{"enabled":true,"target_count":3,"duration_min_seconds":30,"duration_max_seconds":75},"youtube_shorts":{"enabled":true,"target_count":3,"duration_min_seconds":30,"duration_max_seconds":90},"linkedin":{"enabled":true,"target_count":3,"duration_min_seconds":45,"duration_max_seconds":120},"highlights":{"enabled":false,"target_count":3,"duration_min_seconds":180,"duration_max_seconds":360}}}'
+  -d '{"ai_provider":"azure_openai","sections":{"tiktok":{"enabled":true,"target_count":3,"duration_min_seconds":30,"duration_max_seconds":60},"instagram_reels":{"enabled":true,"target_count":3,"duration_min_seconds":30,"duration_max_seconds":75},"youtube_shorts":{"enabled":true,"target_count":3,"duration_min_seconds":30,"duration_max_seconds":90},"linkedin":{"enabled":true,"target_count":3,"duration_min_seconds":45,"duration_max_seconds":120},"highlights":{"enabled":false,"target_count":3,"duration_min_seconds":180,"duration_max_seconds":360}}}'
 ```
 
 6. Approve an output:
@@ -945,7 +881,7 @@ curl -X POST http://localhost:8100/api/episodes/{episode_id}/analyze \
 ```bash
 curl -X PATCH http://localhost:8100/api/clips/{clip_id}/status \
   -H "Content-Type: application/json" \
-  -d '{"status":"approved","user_name":"Demo Reviewer","comments":"Approved for export."}'
+  -d '{"status":"approved"}'
 ```
 
 7. Render output:

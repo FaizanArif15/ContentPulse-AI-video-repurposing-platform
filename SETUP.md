@@ -66,11 +66,7 @@ OPENAI_TRANSCRIPTION_MODEL=whisper-1
 
 Audio uploads use standard OpenAI Whisper transcription when `OPENAI_API_KEY` is set. If no OpenAI key or Azure transcription deployment is configured, the audio asset is saved and transcription is skipped without replacing any existing transcript.
 
-Analysis runs can use three modes from the UI/API:
-
-- `mock`: local heuristic clip selection, no LLM call
-- `hybrid`: LLM ranks/refines shortlisted candidates, then falls back to heuristics if the provider is unavailable
-- `openai`: provider-backed LLM analysis is required
+Analysis runs use provider-backed section-specialist LLM agents. Each enabled section receives the transcript, context, supporting documents, and section settings, then selects clips directly from that material. Provider errors or unusable LLM output fail the analysis and surface through the API/event stream.
 
 Local Langfuse observability is configured by default for Docker:
 
@@ -91,7 +87,7 @@ LANGFUSE_INIT_PROJECT_NAME=AURORA PRISM Local
 
 Important: `LANGFUSE_BASE_URL=http://localhost:3005` is for local Uvicorn. Docker Compose uses `LANGFUSE_DOCKER_BASE_URL=http://host.docker.internal:3005` so the backend container can reach the Langfuse dashboard published on your host. The browser dashboard URL is `http://localhost:3005`.
 
-For LLM analysis, open the `llm_clip_analysis` generation in Langfuse. With `LANGFUSE_CAPTURE_LLM_IO=true`, Input shows the exact system and user messages plus the structured prompt payload. Output shows the raw assistant JSON, parsed JSON, normalized clips, token usage, model parameters, retry count, provider, model, and prompt version. Set `LANGFUSE_CAPTURE_LLM_IO=false` if you need privacy-safe traces that keep only hashes, lengths, IDs, and summaries. `LANGFUSE_MAX_LLM_IO_CHARS` limits very large text fields before they are sent to Langfuse.
+For LLM analysis, open the `llm_section_analysis` generation in Langfuse. With `LANGFUSE_CAPTURE_LLM_IO=true`, Input shows the exact system and user messages plus the structured prompt payload. Output shows the raw assistant JSON, token usage, model parameters, provider, model, and prompt version. Set `LANGFUSE_CAPTURE_LLM_IO=false` if you need privacy-safe traces that keep only hashes, lengths, IDs, and summaries. `LANGFUSE_MAX_LLM_IO_CHARS` limits very large text fields before they are sent to Langfuse.
 
 The `LANGFUSE_INIT_*` values are used only when the local Langfuse database is empty. To rename an existing local project, create or rename it inside the Langfuse UI, or reset the Langfuse volumes before starting the profile again.
 
@@ -166,7 +162,7 @@ This loads the Dr. Seth demo episode from:
 Podcast Automation Assets/
 ```
 
-The seed script uses the transcript, video, audio, content PDF, and questionnaire PDF, then creates mock output recommendations.
+The seed script uses the transcript, video, audio, content PDF, and questionnaire PDF, then runs provider-backed section analysis.
 
 ## 4. Use The App
 
@@ -178,7 +174,7 @@ The seed script uses the transcript, video, audio, content PDF, and questionnair
 6. Choose output settings:
    - Shorts: 30-90 seconds
    - Highlights: 3-6 minutes
-   - Optional custom duration, clip count, platforms, and instructions
+   - Optional per-section duration, output count, and instructions
 7. Select AI provider: Azure OpenAI or OpenAI.
 8. Click Analyze.
 9. Review section outputs in the Outputs board.
@@ -321,7 +317,7 @@ storage/exports/
 
 These folders are ignored by git.
 
-Export packs include approved media, transcript excerpts, score reasoning, titles, hooks, captions, CTAs, thumbnail concepts, CSV, Markdown, PDF/DOCX, and a ZIP handoff package.
+Export packs include approved media, transcript excerpts, selection reasoning, titles, hooks, captions, CTAs, thumbnail concepts, CSV, Markdown, PDF/DOCX, and a ZIP handoff package.
 
 ## 9. Troubleshooting
 

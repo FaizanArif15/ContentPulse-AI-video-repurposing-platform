@@ -1,6 +1,6 @@
 import type {
   AnalysisPayload,
-  AnalysisRun,
+  AnalysisResult,
   AuthProfilePayload,
   AuthSession,
   AuthUser,
@@ -141,19 +141,18 @@ export const api = {
   uploadTranscript: (episodeId: string, form: FormData) =>
     request(`/episodes/${episodeId}/transcript`, { method: "POST", body: form }),
   analyze: (episodeId: string, payload: AnalysisPayload) =>
-    request<AnalysisRun>(`/episodes/${episodeId}/analyze`, { method: "POST", body: JSON.stringify(payload) }),
-  clips: (episodeId: string, filters: { clip_type?: string; target_platform?: string; status?: string }) => {
+    request<AnalysisResult>(`/episodes/${episodeId}/analyze`, { method: "POST", body: JSON.stringify(payload) }),
+  clips: (episodeId: string, filters: { target_platform?: string; status?: string }) => {
     const params = new URLSearchParams();
-    if (filters.clip_type) params.set("clip_type", filters.clip_type);
     if (filters.target_platform) params.set("target_platform", filters.target_platform);
     if (filters.status) params.set("status", filters.status);
     const suffix = params.toString() ? `?${params}` : "";
     return request<Clip[]>(`/episodes/${episodeId}/clips${suffix}`);
   },
-  updateClipStatus: (clipId: string, status: string, comments = "", userName = "AURORA Demo") =>
+  updateClipStatus: (clipId: string, status: string) =>
     request<Clip>(`/clips/${clipId}/status`, {
       method: "PATCH",
-      body: JSON.stringify({ status, comments, user_name: userName })
+      body: JSON.stringify({ status })
     }),
   deleteClip: (clipId: string) =>
     request<{ status: string; clip_id: string }>(`/clips/${clipId}`, { method: "DELETE" }),
@@ -163,7 +162,7 @@ export const api = {
       body: JSON.stringify({ render_types })
     }),
   exportEpisode: (episodeId: string) =>
-    request<{ id: string; status: string; filename?: string; manifest: Record<string, unknown>; error?: string }>(
+    request<{ id: string; status: string; filename?: string; error?: string }>(
       `/episodes/${episodeId}/exports`,
       { method: "POST" }
     ),

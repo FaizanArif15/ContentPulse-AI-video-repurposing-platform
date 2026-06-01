@@ -68,7 +68,7 @@ const outputSections: Array<{
     defaultMaxSeconds: 90
   },
   { key: "linkedin", label: "LinkedIn", targetPlatform: "linkedin", defaultMinSeconds: 45, defaultMaxSeconds: 120 },
-  { key: "highlights", label: "Highlights", targetPlatform: "generic", defaultMinSeconds: 180, defaultMaxSeconds: 360 }
+  { key: "highlights", label: "Highlights", targetPlatform: "highlights", defaultMinSeconds: 180, defaultMaxSeconds: 360 }
 ];
 
 const renderOptions = [
@@ -77,7 +77,6 @@ const renderOptions = [
 ];
 
 const DEFAULT_AI_PROVIDER: AnalysisPayload["ai_provider"] = "azure_openai";
-const DEFAULT_ANALYSIS_MODE: AnalysisPayload["mode"] = "hybrid";
 const DOCUMENT_ACCEPT = ".pdf,.docx,.txt,.md,.csv,.vtt,.srt";
 const TRANSCRIPT_ACCEPT = ".txt,.md,.vtt,.srt,.csv,.pdf,.docx,.mp3,.mp4,.mpeg,.mpga,.m4a,.wav,.webm,audio/*,video/mp4,video/webm";
 const DEFAULT_SECTION_COUNT = 3;
@@ -91,6 +90,14 @@ function renderTypeLabel(renderType: string) {
   return renderType === "audio" ? "Audio" : "Video";
 }
 
+function sectionLabel(targetPlatform: string) {
+  return outputSections.find((section) => section.targetPlatform === targetPlatform)?.label ?? targetPlatform.replace(/_/g, " ");
+}
+
+function clipLabel(clip: Clip) {
+  return sectionLabel(clip.target_platform);
+}
+
 function showRenderedClip(rendered: RenderedClip) {
   if (rendered.status !== "failed") return true;
   const error = rendered.error?.toLowerCase() ?? "";
@@ -98,14 +105,12 @@ function showRenderedClip(rendered: RenderedClip) {
 }
 
 const emptyContext = {
+  guest_name: "",
+  guest_role: "",
+  guest_company: "",
   icp: "",
-  target_audience: "",
-  audience_pain_points: "",
   hot_topic: "",
-  business_objectives: "",
-  episode_plan: "",
-  preferred_platforms: ["youtube_shorts", "tiktok", "instagram_reels", "linkedin"],
-  editor_notes: ""
+  episode_plan: ""
 };
 
 function defaultAnalysisSections(): AnalysisPayload["sections"] {
@@ -167,9 +172,6 @@ export default function App() {
   const [episodeDetailsTone, setEpisodeDetailsTone] = useState<"success" | "error">("success");
   const [episodeDetailsForm, setEpisodeDetailsForm] = useState({
     title: "",
-    guest_name: "",
-    guest_role: "",
-    guest_company: "",
     recording_date: ""
   });
   const [loginError, setLoginError] = useState("");
@@ -182,12 +184,8 @@ export default function App() {
   const [analysisEvent, setAnalysisEvent] = useState<AnalysisEvent | null>(null);
   const analysisEventSourceRef = useRef<EventSource | null>(null);
   const analysisEventStartedAtRef = useRef("");
-  const [reviewerName, setReviewerName] = useState("AURORA Demo");
   const [createForm, setCreateForm] = useState({
     title: "",
-    guest_name: "",
-    guest_role: "",
-    guest_company: "",
     recording_date: ""
   });
   const [contextForm, setContextForm] = useState(emptyContext);
@@ -195,17 +193,15 @@ export default function App() {
   const [transcriptFile, setTranscriptFile] = useState<File | null>(null);
   const [audioAssetFile, setAudioAssetFile] = useState<File | null>(null);
   const [videoAssetFile, setVideoAssetFile] = useState<File | null>(null);
-  const [documentFile, setDocumentFile] = useState<File | null>(null);
+  const [documentFiles, setDocumentFiles] = useState<File[]>([]);
+  const [documentInputKey, setDocumentInputKey] = useState(0);
   const [renderTypes, setRenderTypes] = useState<string[]>([]);
   const [renderError, setRenderError] = useState("");
-  const [purposeFilter, setPurposeFilter] = useState("");
+  const [sectionFilter, setSectionFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [analysis, setAnalysis] = useState<AnalysisPayload>({
     ai_provider: DEFAULT_AI_PROVIDER,
-    duration_min_seconds: null,
-    duration_max_seconds: null,
     custom_instructions: "",
-    mode: DEFAULT_ANALYSIS_MODE,
     sections: defaultAnalysisSections()
   });
 
@@ -218,7 +214,6 @@ export default function App() {
 
     let active = true;
     api.setAuthToken(authSession.access_token);
-    setReviewerName(authSession.user.display_name);
     setAuthChecked(false);
     api.me()
       .then((user) => {
@@ -226,7 +221,6 @@ export default function App() {
         const verifiedSession = { ...authSession, user };
         storeAuthSession(verifiedSession);
         setAuthSession(verifiedSession);
-        setReviewerName(user.display_name);
         setAuthChecked(true);
         loadEpisodes();
       })
@@ -263,7 +257,7 @@ export default function App() {
     if (authSession && selectedEpisodeId) {
       loadClips();
     }
-  }, [authSession?.access_token, selectedEpisodeId, purposeFilter, statusFilter]);
+  }, [authSession?.access_token, selectedEpisodeId, sectionFilter, statusFilter]);
 
   useEffect(() => {
     return () => closeAnalysisEventStream();
@@ -279,16 +273,25 @@ export default function App() {
     [episodes, selectedEpisodeId]
   );
   useEffect(() => {
-    if (!selectedEpisode) return;
+    if (!selectedEpisode) {
+      setEpisodeDetailsForm({ title: "", recording_date: "" });
+      setContextForm(emptyContext);
+      return;
+    }
     setEpisodeDetailsForm({
       title: selectedEpisode.title,
-      guest_name: selectedEpisode.guest_name ?? "",
-      guest_role: selectedEpisode.guest_role ?? "",
-      guest_company: selectedEpisode.guest_company ?? "",
       recording_date: selectedEpisode.recording_date ?? ""
     });
+    setContextForm({
+      guest_name: selectedEpisode.context?.guest_name ?? "",
+      guest_role: selectedEpisode.context?.guest_role ?? "",
+      guest_company: selectedEpisode.context?.guest_company ?? "",
+      icp: selectedEpisode.context?.icp ?? "",
+      hot_topic: selectedEpisode.context?.hot_topic ?? "",
+      episode_plan: selectedEpisode.context?.episode_plan ?? ""
+    });
     setEpisodeDetailsMessage("");
-  }, [selectedEpisode?.id]);
+  }, [selectedEpisode]);
   const selectedClip = useMemo(
     () => clips.find((clip) => clip.id === selectedClipId) ?? clips[0],
     [clips, selectedClipId]
@@ -297,6 +300,7 @@ export default function App() {
     setRenderError("");
   }, [selectedClip?.id]);
   const approvedCount = clips.filter((clip) => clip.status === "approved").length;
+  const rejectedCount = clips.filter((clip) => clip.status === "rejected").length;
   const groupedOutputs = outputSections
     .map((section) => ({
       ...section,
@@ -308,6 +312,7 @@ export default function App() {
   const hasSelectedOutputSection = Object.values(analysis.sections).some((section) => section.enabled);
   const canAnalyze = Boolean(selectedEpisodeId && transcriptReady && hasSelectedOutputSection && !busy);
   const canUploadTranscript = Boolean(selectedEpisodeId && !busy && (transcriptFile || transcriptText.trim()));
+  const canUploadDocuments = Boolean(selectedEpisodeId && !busy && documentFiles.length);
   const visibleAnalysisEvent = analysisEvent?.episode_id === selectedEpisodeId ? analysisEvent : null;
 
   async function login(event: FormEvent) {
@@ -358,7 +363,6 @@ export default function App() {
     api.setAuthToken(session.access_token);
     storeAuthSession(session);
     setAuthSession(session);
-    setReviewerName(session.user.display_name);
   }
 
   function openSettings() {
@@ -378,9 +382,6 @@ export default function App() {
     if (!selectedEpisode) return;
     setEpisodeDetailsForm({
       title: selectedEpisode.title,
-      guest_name: selectedEpisode.guest_name ?? "",
-      guest_role: selectedEpisode.guest_role ?? "",
-      guest_company: selectedEpisode.guest_company ?? "",
       recording_date: selectedEpisode.recording_date ?? ""
     });
     setEpisodeDetailsTone("success");
@@ -599,7 +600,7 @@ export default function App() {
   async function loadClips() {
     if (!selectedEpisodeId) return;
     try {
-      const data = await api.clips(selectedEpisodeId, { target_platform: purposeFilter, status: statusFilter });
+      const data = await api.clips(selectedEpisodeId, { target_platform: sectionFilter, status: statusFilter });
       setClips(data);
       setSelectedClipId((current) => (data.some((clip) => clip.id === current) ? current : data[0]?.id ?? ""));
     } catch (error) {
@@ -693,9 +694,6 @@ export default function App() {
       setSelectedEpisodeId(episode.id);
       setCreateForm({
         title: "",
-        guest_name: "",
-        guest_role: "",
-        guest_company: "",
         recording_date: ""
       });
     });
@@ -705,9 +703,6 @@ export default function App() {
     return {
       ...createForm,
       title: createForm.title.trim() || "Untitled episode",
-      guest_name: createForm.guest_name.trim() || null,
-      guest_role: createForm.guest_role.trim() || null,
-      guest_company: createForm.guest_company.trim() || null,
       recording_date: createForm.recording_date.trim() || null
     };
   }
@@ -727,9 +722,6 @@ export default function App() {
     try {
       const updated = await api.updateEpisode(selectedEpisodeId, {
         title: episodeDetailsForm.title.trim() || "Untitled episode",
-        guest_name: episodeDetailsForm.guest_name.trim() || null,
-        guest_role: episodeDetailsForm.guest_role.trim() || null,
-        guest_company: episodeDetailsForm.guest_company.trim() || null,
         recording_date: episodeDetailsForm.recording_date.trim() || null
       });
       mergeEpisode(updated);
@@ -766,7 +758,7 @@ export default function App() {
   function saveContext(event: FormEvent) {
     event.preventDefault();
     if (!selectedEpisodeId) return;
-    run("Context", () => api.saveContext(selectedEpisodeId, contextForm));
+    run("Context", () => api.saveContext(selectedEpisodeId, contextForm), loadEpisodes);
   }
 
   function uploadTranscript(event: FormEvent) {
@@ -783,15 +775,22 @@ export default function App() {
     });
   }
 
-  function uploadDocument(event: FormEvent) {
+  function uploadDocuments(event: FormEvent) {
     event.preventDefault();
-    if (!selectedEpisodeId || !documentFile) return;
-    const form = new FormData();
-    form.append("file", documentFile);
-    form.append("asset_type", "guest_document");
-    form.append("is_primary", "false");
-    run("Document", () => api.uploadAsset(selectedEpisodeId, form), async () => {
-      setDocumentFile(null);
+    if (!selectedEpisodeId || !documentFiles.length) return;
+    const episodeId = selectedEpisodeId;
+    const files = documentFiles;
+    run(files.length === 1 ? "Document" : "Documents", async () => {
+      for (const file of files) {
+        const form = new FormData();
+        form.append("file", file);
+        form.append("asset_type", "guest_document");
+        await api.uploadAsset(episodeId, form);
+      }
+      return files.length;
+    }, async () => {
+      setDocumentFiles([]);
+      setDocumentInputKey((key) => key + 1);
       await loadEpisodes();
     });
   }
@@ -803,7 +802,6 @@ export default function App() {
     const form = new FormData();
     form.append("file", file);
     form.append("asset_type", assetType);
-    form.append("is_primary", "true");
     run(assetType === "audio" ? "Audio" : "Video", () => api.uploadAsset(selectedEpisodeId, form), async () => {
       if (assetType === "audio") {
         setAudioAssetFile(null);
@@ -843,16 +841,14 @@ export default function App() {
   function analysisPayload(): AnalysisPayload {
     return {
       ...analysis,
-      ai_provider: DEFAULT_AI_PROVIDER,
-      mode: DEFAULT_ANALYSIS_MODE
+      ai_provider: DEFAULT_AI_PROVIDER
     };
   }
 
   function setClipStatus(clip: Clip, status: string) {
-    const userName = reviewerName.trim() || "AURORA Demo";
     run(
       statusActionLabels[status] ?? "Update output",
-      () => api.updateClipStatus(clip.id, status, "", userName),
+      () => api.updateClipStatus(clip.id, status),
       async (updatedClip) => {
         mergeClip(updatedClip);
         await loadClips();
@@ -861,7 +857,7 @@ export default function App() {
   }
 
   async function deleteOutput(clip: Clip) {
-    const confirmed = window.confirm(`Delete output ${clip.purpose} ${clip.rank}?`);
+    const confirmed = window.confirm(`Delete ${clipLabel(clip)} output?`);
     if (!confirmed) return;
 
     setBusy("Delete output");
@@ -1158,7 +1154,7 @@ export default function App() {
               Review Operations
             </span>
             <h1>{selectedEpisode?.title ?? "New episode workspace"}</h1>
-            <p>{selectedEpisode?.guest_name ?? "Create or select an episode"}</p>
+            <p>{selectedEpisode?.context?.guest_name ?? "Create or select an episode"}</p>
           </div>
           <div className="topbar-actions">
             <button
@@ -1177,7 +1173,7 @@ export default function App() {
           </div>
         </header>
 
-        <section className="metrics-strip">
+        <section className="metrics-strip" aria-label="Output metrics">
           <div>
             <span>{clips.length}</span>
             <small>Total outputs</small>
@@ -1185,6 +1181,10 @@ export default function App() {
           <div>
             <span>{approvedCount}</span>
             <small>Approved</small>
+          </div>
+          <div>
+            <span>{rejectedCount}</span>
+            <small>Rejected</small>
           </div>
         </section>
 
@@ -1196,6 +1196,32 @@ export default function App() {
             </div>
 
             <form className="stack" onSubmit={saveContext}>
+              <div className="two-col">
+                <label>
+                  Guest name
+                  <input
+                    value={contextForm.guest_name}
+                    onChange={(event) => setContextForm({ ...contextForm, guest_name: event.target.value })}
+                    placeholder="Guest name"
+                  />
+                </label>
+                <label>
+                  Company
+                  <input
+                    value={contextForm.guest_company}
+                    onChange={(event) => setContextForm({ ...contextForm, guest_company: event.target.value })}
+                    placeholder="Guest company"
+                  />
+                </label>
+              </div>
+              <label>
+                Role
+                <input
+                  value={contextForm.guest_role}
+                  onChange={(event) => setContextForm({ ...contextForm, guest_role: event.target.value })}
+                  placeholder="Guest role or title"
+                />
+              </label>
               <label>
                 Ideal Customer Profile
                 <textarea
@@ -1265,25 +1291,34 @@ export default function App() {
               </div>
             </div>
 
-            <form className="stack upload-block" onSubmit={uploadDocument}>
+            <form className="stack upload-block" onSubmit={uploadDocuments}>
               <div className="section-kicker">
                 <FileText size={15} />
                 Documents
               </div>
               <div className="upload-row">
                 <input
+                  key={documentInputKey}
                   type="file"
+                  multiple
                   accept={DOCUMENT_ACCEPT}
-                  onChange={(event) => setDocumentFile(event.currentTarget.files?.[0] ?? null)}
+                  onChange={(event) => setDocumentFiles(Array.from(event.currentTarget.files ?? []))}
                 />
-                <button type="submit" disabled={!documentFile || !selectedEpisodeId || Boolean(busy)}>
+                <button type="submit" disabled={!canUploadDocuments}>
                   <FileText size={16} />
-                  Upload Document
+                  Upload Documents
                 </button>
               </div>
+              {documentFiles.length > 0 && (
+                <div className="selected-file-list" aria-label="Selected documents">
+                  {documentFiles.map((file) => (
+                    <span key={`${file.name}-${file.lastModified}`}>{file.name}</span>
+                  ))}
+                </div>
+              )}
             </form>
 
-            <form className="stack" onSubmit={uploadTranscript}>
+            <form className="stack upload-block transcript-upload-block" onSubmit={uploadTranscript}>
               <div className="section-kicker">
                 <FileText size={15} />
                 Transcript
@@ -1414,7 +1449,7 @@ export default function App() {
                 <h2>Outputs</h2>
               </div>
               <div className="filters">
-                <select value={purposeFilter} onChange={(event) => setPurposeFilter(event.target.value)}>
+                <select value={sectionFilter} onChange={(event) => setSectionFilter(event.target.value)}>
                   <option value="">All sections</option>
                   {outputSections.map((section) => (
                     <option key={section.key} value={section.targetPlatform}>
@@ -1434,15 +1469,15 @@ export default function App() {
               {groupedOutputs.map((section) => (
                 <div key={section.key} className="section-output-group">
                   <div className="section-output-title">{section.label}</div>
-                  {section.items.map((clip) => (
+                  {section.items.map((clip, index) => (
                     <button
                       key={clip.id}
                       className={`clip-row ${selectedClip?.id === clip.id ? "active" : ""}`}
                       onClick={() => setSelectedClipId(clip.id)}
                     >
-                      <span className="rank">{clip.rank}</span>
+                      <span className="output-number">{index + 1}</span>
                       <span>
-                        <strong>{clip.purpose} · {clip.moment_type.replace("_", " ")}</strong>
+                        <strong>{clipLabel(clip)}</strong>
                         <small>
                           {formatTime(clip.start_seconds)}-{formatTime(clip.end_seconds)} ·{" "}
                           {Math.round(clip.duration_seconds)}s · {clip.status}
@@ -1465,9 +1500,8 @@ export default function App() {
                       <Clock3 size={14} />
                       {selectedClip.status}
                     </span>
-                    <h2>{selectedClip.purpose} {selectedClip.rank}</h2>
+                    <h2>{clipLabel(selectedClip)}</h2>
                     <p>
-                      {selectedClip.moment_type.replace("_", " ")} ·{" "}
                       {formatTime(selectedClip.start_seconds)}-{formatTime(selectedClip.end_seconds)}
                     </p>
                   </div>
@@ -1476,16 +1510,11 @@ export default function App() {
                 <p className="reasoning">{selectedClip.reasoning}</p>
 
                 <div className="metadata-tabs">
-                  {selectedClip.metadata.map((item) => (
-                    <article key={item.platform} className="metadata-card">
-                      <strong>{item.platform.replace(/_/g, " ")}</strong>
+                  {selectedClip.metadata.map((item, index) => (
+                    <article key={`${selectedClip.id}-metadata-${index}`} className="metadata-card">
+                      <strong>{sectionLabel(selectedClip.target_platform)}</strong>
                       <h3>{item.title}</h3>
-                      <p>{item.hook}</p>
                       <p>{item.caption}</p>
-                      <div className="metadata-actions">
-                        <small>{item.soft_cta}</small>
-                        <small>{item.business_cta}</small>
-                      </div>
                       <small>{item.hashtags.join(" ")}</small>
                     </article>
                   ))}
@@ -1613,42 +1642,17 @@ export default function App() {
 
             <div className="settings-section">
               <div className="section-kicker">
-                <UserRound size={15} />
-                Guest context
+                <Clock3 size={15} />
+                Recording
               </div>
-              <div className="two-col">
-                <label>
-                  Guest name
-                  <input
-                    value={episodeDetailsForm.guest_name}
-                    onChange={(event) => setEpisodeDetailsForm({ ...episodeDetailsForm, guest_name: event.target.value })}
-                  />
-                </label>
-                <label>
-                  Company
-                  <input
-                    value={episodeDetailsForm.guest_company}
-                    onChange={(event) => setEpisodeDetailsForm({ ...episodeDetailsForm, guest_company: event.target.value })}
-                  />
-                </label>
-              </div>
-              <div className="two-col">
-                <label>
-                  Role
-                  <input
-                    value={episodeDetailsForm.guest_role}
-                    onChange={(event) => setEpisodeDetailsForm({ ...episodeDetailsForm, guest_role: event.target.value })}
-                  />
-                </label>
-                <label>
-                  Recording date
-                  <input
-                    value={episodeDetailsForm.recording_date}
-                    onChange={(event) => setEpisodeDetailsForm({ ...episodeDetailsForm, recording_date: event.target.value })}
-                    placeholder="YYYY-MM-DD"
-                  />
-                </label>
-              </div>
+              <label>
+                Recording date
+                <input
+                  value={episodeDetailsForm.recording_date}
+                  onChange={(event) => setEpisodeDetailsForm({ ...episodeDetailsForm, recording_date: event.target.value })}
+                  placeholder="YYYY-MM-DD"
+                />
+              </label>
             </div>
 
             {episodeDetailsMessage && (

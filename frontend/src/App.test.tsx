@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import type { AnalysisEvent, AuthSession } from "./types";
@@ -58,6 +58,7 @@ describe("App", () => {
     );
     render(<App />);
     expect(await screen.findByText("Outputs")).toBeInTheDocument();
+    expect(within(screen.getByLabelText("Output metrics")).getByText("Rejected")).toBeInTheDocument();
     expect(screen.getByText("Output Sections")).toBeInTheDocument();
     expect(screen.getByText("30-60s")).toBeInTheDocument();
     expect(screen.getByText("3-6m")).toBeInTheDocument();
@@ -125,10 +126,8 @@ async function fetchForAnalyzableEpisode(input: RequestInfo | URL, init?: Reques
   }
   if (url.includes("/episodes/episode-1/analyze") && init?.method === "POST") {
     return jsonResponse({
-      id: "analysis-1",
       episode_id: "episode-1",
       status: "completed",
-      mode: "hybrid",
       summary: "Done",
       generated_clip_count: 0
     });
@@ -141,8 +140,15 @@ async function fetchForAnalyzableEpisode(input: RequestInfo | URL, init?: Reques
       {
         id: "episode-1",
         title: "Analyzable Episode",
-        guest_name: "Demo Guest",
         status: "draft",
+        context: {
+          guest_name: "Demo Guest",
+          guest_role: null,
+          guest_company: null,
+          icp: null,
+          hot_topic: null,
+          episode_plan: null
+        },
         clip_count: 0,
         asset_count: 0,
         media_asset_count: 0,

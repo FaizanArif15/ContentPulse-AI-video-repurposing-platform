@@ -752,9 +752,9 @@
         </div>
       </div>
       <div class="stats" aria-label="Schema summary">
-        <div class="stat"><strong>12</strong><span>tables</span></div>
-        <div class="stat"><strong>11</strong><span>foreign keys</span></div>
-        <div class="stat"><strong>2</strong><span>unique child links</span></div>
+        <div class="stat"><strong>10</strong><span>tables</span></div>
+        <div class="stat"><strong>9</strong><span>foreign keys</span></div>
+        <div class="stat"><strong>1</strong><span>unique child link</span></div>
         <div class="stat"><strong>3</strong><span>workflow stages</span></div>
       </div>
     </header>
@@ -821,12 +821,6 @@
               <text x="10" y="17">0..* segments</text>
             </g>
 
-            <path class="rel-line analysis" d="M860 780 C1085 780 1240 265 1470 265" marker-end="url(#arrow-analysis)"></path>
-            <g class="rel-label" transform="translate(1125 495)">
-              <rect width="74" height="25"></rect>
-              <text x="10" y="17">0..* runs</text>
-            </g>
-
             <path class="rel-line analysis" d="M860 1010 C1075 1010 1245 920 1470 920" marker-end="url(#arrow-analysis)"></path>
             <g class="rel-label" transform="translate(1125 935)">
               <rect width="78" height="25"></rect>
@@ -839,28 +833,10 @@
               <text x="10" y="17">0..* exports</text>
             </g>
 
-            <path class="rel-line analysis" d="M1650 470 C1650 530 1655 590 1655 650" marker-end="url(#arrow-analysis)"></path>
-            <g class="rel-label" transform="translate(1667 550)">
-              <rect width="74" height="25"></rect>
-              <text x="10" y="17">0..* clips</text>
-            </g>
-
-            <path class="rel-line analysis" d="M1840 790 C1900 790 1900 260 1960 260" marker-end="url(#arrow-analysis)"></path>
-            <g class="rel-label" transform="translate(1870 505)">
-              <rect width="80" height="25"></rect>
-              <text x="10" y="17">0..1 score</text>
-            </g>
-
             <path class="rel-line analysis" d="M1840 900 C1900 900 1900 865 1960 865" marker-end="url(#arrow-analysis)"></path>
             <g class="rel-label" transform="translate(1860 855)">
               <rect width="100" height="25"></rect>
               <text x="10" y="17">0..* metadata</text>
-            </g>
-
-            <path class="rel-line analysis" d="M1840 1015 C1900 1015 1900 1380 1960 1380" marker-end="url(#arrow-analysis)"></path>
-            <g class="rel-label" transform="translate(1860 1182)">
-              <rect width="104" height="25"></rect>
-              <text x="10" y="17">0..* approvals</text>
             </g>
 
             <path class="rel-line output" d="M1840 1125 C1905 1125 1895 1770 1960 1770" marker-end="url(#arrow-output)"></path>
@@ -885,16 +861,13 @@
             </ul>
           </article>
 
-          <article id="episodes" class="table-card" style="--tone: var(--core); --w: 360px; --h: 445px; left: 500px; top: 700px;" data-search="episodes core owner_user_id users title guest_name guest_role guest_company recording_date status created_at updated_at workflow parent">
+          <article id="episodes" class="table-card" style="--tone: var(--core); --w: 360px; --h: 355px; left: 500px; top: 700px;" data-search="episodes core owner_user_id users title recording_date status created_at updated_at workflow parent">
             <div class="table-head"><h2 class="table-name">episodes</h2><span class="group">core</span></div>
             <p class="purpose">Primary episode record and parent for workflow data.</p>
             <ul class="columns">
               <li><span class="badge pk">pk</span><span>id</span><span class="column-type">String(36)</span></li>
               <li><span class="badge fk">fk</span><span>owner_user_id</span><span class="column-type">String(36)</span></li>
               <li><span class="badge empty">.</span><span>title</span><span class="column-type">String(255)</span></li>
-              <li><span class="badge empty">.</span><span>guest_name</span><span class="column-type">String(255)</span></li>
-              <li><span class="badge empty">.</span><span>guest_role</span><span class="column-type">String(255)</span></li>
-              <li><span class="badge empty">.</span><span>guest_company</span><span class="column-type">String(255)</span></li>
               <li><span class="badge empty">.</span><span>recording_date</span><span class="column-type">String(64)</span></li>
               <li><span class="badge empty">.</span><span>status</span><span class="column-type">String(64)</span></li>
               <li><span class="badge audit">ts</span><span>created_at</span><span class="column-type">DateTime(tz)</span></li>
@@ -902,26 +875,24 @@
             </ul>
           </article>
 
-          <article id="episode_contexts" class="table-card" style="--tone: var(--core); --w: 365px; --h: 495px; left: 980px; top: 60px;" data-search="episode_contexts episode_id unique context icp target_audience audience_pain_points hot_topic business_objectives episode_plan preferred_platforms editor_notes created_at updated_at">
+          <article id="episode_contexts" class="table-card" style="--tone: var(--core); --w: 365px; --h: 455px; left: 980px; top: 60px;" data-search="episode_contexts episode_id unique context guest_name guest_role guest_company icp hot_topic episode_plan created_at updated_at">
             <div class="table-head"><h2 class="table-name">episode_contexts</h2><span class="group">core</span></div>
-            <p class="purpose">Strategy, audience, business goals, and editorial direction.</p>
+            <p class="purpose">Guest profile, ICP, hot topic, and episode plan.</p>
             <ul class="columns">
               <li><span class="badge pk">pk</span><span>id</span><span class="column-type">String(36)</span></li>
               <li><span class="badge uq">uq</span><span>episode_id</span><span class="column-type">String(36)</span></li>
+              <li><span class="badge empty">.</span><span>guest_name</span><span class="column-type">String(255)</span></li>
+              <li><span class="badge empty">.</span><span>guest_role</span><span class="column-type">String(255)</span></li>
+              <li><span class="badge empty">.</span><span>guest_company</span><span class="column-type">String(255)</span></li>
               <li><span class="badge empty">.</span><span>icp</span><span class="column-type">Text</span></li>
-              <li><span class="badge empty">.</span><span>target_audience</span><span class="column-type">Text</span></li>
-              <li><span class="badge empty">.</span><span>audience_pain_points</span><span class="column-type">Text</span></li>
               <li><span class="badge empty">.</span><span>hot_topic</span><span class="column-type">Text</span></li>
-              <li><span class="badge empty">.</span><span>business_objectives</span><span class="column-type">Text</span></li>
               <li><span class="badge empty">.</span><span>episode_plan</span><span class="column-type">Text</span></li>
-              <li><span class="badge empty">.</span><span>preferred_platforms</span><span class="column-type">JSON</span></li>
-              <li><span class="badge empty">.</span><span>editor_notes</span><span class="column-type">Text</span></li>
               <li><span class="badge audit">ts</span><span>created_at</span><span class="column-type">DateTime(tz)</span></li>
               <li><span class="badge audit">ts</span><span>updated_at</span><span class="column-type">DateTime(tz)</span></li>
             </ul>
           </article>
 
-          <article id="assets" class="table-card" style="--tone: var(--input); --w: 365px; --h: 450px; left: 980px; top: 630px;" data-search="assets episode_id asset_type filename content_type path extracted_text tags is_primary created_at updated_at uploaded media documents files">
+          <article id="assets" class="table-card" style="--tone: var(--input); --w: 365px; --h: 385px; left: 980px; top: 630px;" data-search="assets episode_id asset_type filename content_type path extracted_text created_at updated_at uploaded media documents files">
             <div class="table-head"><h2 class="table-name">assets</h2><span class="group">input</span></div>
             <p class="purpose">Uploaded media, documents, brand references, and extracted text.</p>
             <ul class="columns">
@@ -932,135 +903,66 @@
               <li><span class="badge empty">.</span><span>content_type</span><span class="column-type">String(255)</span></li>
               <li><span class="badge empty">.</span><span>path</span><span class="column-type">Text</span></li>
               <li><span class="badge empty">.</span><span>extracted_text</span><span class="column-type">Text</span></li>
-              <li><span class="badge empty">.</span><span>tags</span><span class="column-type">JSON</span></li>
-              <li><span class="badge empty">.</span><span>is_primary</span><span class="column-type">Boolean</span></li>
               <li><span class="badge audit">ts</span><span>created_at</span><span class="column-type">DateTime(tz)</span></li>
               <li><span class="badge audit">ts</span><span>updated_at</span><span class="column-type">DateTime(tz)</span></li>
             </ul>
           </article>
 
-          <article id="transcript_segments" class="table-card" style="--tone: var(--input); --w: 365px; --h: 395px; left: 980px; top: 1150px;" data-search="transcript_segments episode_id speaker start_seconds end_seconds text confidence created_at updated_at timestamp transcript rows">
+          <article id="transcript_segments" class="table-card" style="--tone: var(--input); --w: 365px; --h: 330px; left: 980px; top: 1150px;" data-search="transcript_segments episode_id start_seconds end_seconds text created_at updated_at timestamp transcript rows">
             <div class="table-head"><h2 class="table-name">transcript_segments</h2><span class="group">input</span></div>
             <p class="purpose">Timestamped transcript rows for each episode.</p>
             <ul class="columns">
               <li><span class="badge pk">pk</span><span>id</span><span class="column-type">String(36)</span></li>
               <li><span class="badge fk">fk</span><span>episode_id</span><span class="column-type">String(36)</span></li>
-              <li><span class="badge empty">.</span><span>speaker</span><span class="column-type">String(255)</span></li>
               <li><span class="badge idx">idx</span><span>start_seconds</span><span class="column-type">Float</span></li>
               <li><span class="badge empty">.</span><span>end_seconds</span><span class="column-type">Float</span></li>
               <li><span class="badge empty">.</span><span>text</span><span class="column-type">Text</span></li>
-              <li><span class="badge empty">.</span><span>confidence</span><span class="column-type">Float</span></li>
               <li><span class="badge audit">ts</span><span>created_at</span><span class="column-type">DateTime(tz)</span></li>
               <li><span class="badge audit">ts</span><span>updated_at</span><span class="column-type">DateTime(tz)</span></li>
             </ul>
           </article>
 
-          <article id="analysis_runs" class="table-card" style="--tone: var(--analysis); --w: 370px; --h: 400px; left: 1470px; top: 90px;" data-search="analysis_runs episode_id mode status request summary error created_at updated_at analysis execution records">
-            <div class="table-head"><h2 class="table-name">analysis_runs</h2><span class="group">analysis</span></div>
-            <p class="purpose">Each clip analysis request, status, summary, and error.</p>
-            <ul class="columns">
-              <li><span class="badge pk">pk</span><span>id</span><span class="column-type">String(36)</span></li>
-              <li><span class="badge fk">fk</span><span>episode_id</span><span class="column-type">String(36)</span></li>
-              <li><span class="badge empty">.</span><span>mode</span><span class="column-type">String(64)</span></li>
-              <li><span class="badge empty">.</span><span>status</span><span class="column-type">String(64)</span></li>
-              <li><span class="badge empty">.</span><span>request</span><span class="column-type">JSON</span></li>
-              <li><span class="badge empty">.</span><span>summary</span><span class="column-type">Text</span></li>
-              <li><span class="badge empty">.</span><span>error</span><span class="column-type">Text</span></li>
-              <li><span class="badge audit">ts</span><span>created_at</span><span class="column-type">DateTime(tz)</span></li>
-              <li><span class="badge audit">ts</span><span>updated_at</span><span class="column-type">DateTime(tz)</span></li>
-            </ul>
-          </article>
-
-          <article id="clip_candidates" class="table-card" style="--tone: var(--analysis); --w: 370px; --h: 610px; left: 1470px; top: 650px;" data-search="clip_candidates episode_id analysis_run_id clip_type target_platform purpose moment_type status start_seconds end_seconds duration_seconds excerpt reasoning rank created_at updated_at recommended outputs sections">
+          <article id="clip_candidates" class="table-card" style="--tone: var(--analysis); --w: 370px; --h: 430px; left: 1470px; top: 650px;" data-search="clip_candidates episode_id target_platform status start_seconds end_seconds excerpt reasoning created_at updated_at recommended outputs sections">
             <div class="table-head"><h2 class="table-name">clip_candidates</h2><span class="group">analysis</span></div>
-            <p class="purpose">Section-specific output windows, ranks, statuses, excerpts, and reasoning.</p>
+            <p class="purpose">Section-specific output windows, statuses, excerpts, and reasoning.</p>
             <ul class="columns">
               <li><span class="badge pk">pk</span><span>id</span><span class="column-type">String(36)</span></li>
               <li><span class="badge fk">fk</span><span>episode_id</span><span class="column-type">String(36)</span></li>
-              <li><span class="badge fk">fk</span><span>analysis_run_id</span><span class="column-type">String(36)</span></li>
-              <li><span class="badge empty">.</span><span>clip_type</span><span class="column-type">String(64)</span></li>
               <li><span class="badge empty">.</span><span>target_platform</span><span class="column-type">String(64)</span></li>
-              <li><span class="badge empty">.</span><span>purpose</span><span class="column-type">String(128)</span></li>
-              <li><span class="badge empty">.</span><span>moment_type</span><span class="column-type">String(128)</span></li>
               <li><span class="badge idx">idx</span><span>status</span><span class="column-type">String(64)</span></li>
               <li><span class="badge empty">.</span><span>start_seconds</span><span class="column-type">Float</span></li>
               <li><span class="badge empty">.</span><span>end_seconds</span><span class="column-type">Float</span></li>
-              <li><span class="badge empty">.</span><span>duration_seconds</span><span class="column-type">Float</span></li>
               <li><span class="badge empty">.</span><span>excerpt</span><span class="column-type">Text</span></li>
               <li><span class="badge empty">.</span><span>reasoning</span><span class="column-type">Text</span></li>
-              <li><span class="badge empty">.</span><span>rank</span><span class="column-type">Integer</span></li>
               <li><span class="badge audit">ts</span><span>created_at</span><span class="column-type">DateTime(tz)</span></li>
               <li><span class="badge audit">ts</span><span>updated_at</span><span class="column-type">DateTime(tz)</span></li>
             </ul>
           </article>
 
-          <article id="export_packs" class="table-card" style="--tone: var(--output); --w: 370px; --h: 400px; left: 1470px; top: 1380px;" data-search="export_packs episode_id status path filename manifest error created_at updated_at export zip handoff packages">
+          <article id="export_packs" class="table-card" style="--tone: var(--output); --w: 370px; --h: 370px; left: 1470px; top: 1380px;" data-search="export_packs episode_id status path filename error created_at updated_at export zip handoff packages">
             <div class="table-head"><h2 class="table-name">export_packs</h2><span class="group">output</span></div>
-            <p class="purpose">Export ZIP package records and manifest payloads.</p>
+            <p class="purpose">Export ZIP package records.</p>
             <ul class="columns">
               <li><span class="badge pk">pk</span><span>id</span><span class="column-type">String(36)</span></li>
               <li><span class="badge fk">fk</span><span>episode_id</span><span class="column-type">String(36)</span></li>
               <li><span class="badge empty">.</span><span>status</span><span class="column-type">String(64)</span></li>
               <li><span class="badge empty">.</span><span>path</span><span class="column-type">Text</span></li>
               <li><span class="badge empty">.</span><span>filename</span><span class="column-type">String(512)</span></li>
-              <li><span class="badge empty">.</span><span>manifest</span><span class="column-type">JSON</span></li>
               <li><span class="badge empty">.</span><span>error</span><span class="column-type">Text</span></li>
               <li><span class="badge audit">ts</span><span>created_at</span><span class="column-type">DateTime(tz)</span></li>
               <li><span class="badge audit">ts</span><span>updated_at</span><span class="column-type">DateTime(tz)</span></li>
             </ul>
           </article>
 
-          <article id="clip_scores" class="table-card" style="--tone: var(--analysis); --w: 380px; --h: 545px; left: 1960px; top: 80px;" data-search="clip_scores clip_id unique total_score icp_relevance tkxel_alignment hook_strength virality_potential business_value guest_authority topic_fit audio_confidence explanation created_at updated_at">
-            <div class="table-head"><h2 class="table-name">clip_scores</h2><span class="group">analysis</span></div>
-            <p class="purpose">One score breakdown for a clip candidate.</p>
-            <ul class="columns">
-              <li><span class="badge pk">pk</span><span>id</span><span class="column-type">String(36)</span></li>
-              <li><span class="badge uq">uq</span><span>clip_id</span><span class="column-type">String(36)</span></li>
-              <li><span class="badge empty">.</span><span>total_score</span><span class="column-type">Integer</span></li>
-              <li><span class="badge empty">.</span><span>icp_relevance</span><span class="column-type">Integer</span></li>
-              <li><span class="badge empty">.</span><span>tkxel_alignment</span><span class="column-type">Integer</span></li>
-              <li><span class="badge empty">.</span><span>hook_strength</span><span class="column-type">Integer</span></li>
-              <li><span class="badge empty">.</span><span>virality_potential</span><span class="column-type">Integer</span></li>
-              <li><span class="badge empty">.</span><span>business_value</span><span class="column-type">Integer</span></li>
-              <li><span class="badge empty">.</span><span>guest_authority</span><span class="column-type">Integer</span></li>
-              <li><span class="badge empty">.</span><span>topic_fit</span><span class="column-type">Integer</span></li>
-              <li><span class="badge empty">.</span><span>audio_confidence</span><span class="column-type">Integer</span></li>
-              <li><span class="badge empty">.</span><span>explanation</span><span class="column-type">Text</span></li>
-              <li><span class="badge audit">ts</span><span>created_at</span><span class="column-type">DateTime(tz)</span></li>
-              <li><span class="badge audit">ts</span><span>updated_at</span><span class="column-type">DateTime(tz)</span></li>
-            </ul>
-          </article>
-
-          <article id="clip_metadata" class="table-card" style="--tone: var(--analysis); --w: 380px; --h: 570px; left: 1960px; top: 700px;" data-search="clip_metadata clip_id platform title hook caption soft_cta business_cta hashtags pinned_comment thumbnail_concepts risk_flags created_at updated_at platform publishing metadata">
+          <article id="clip_metadata" class="table-card" style="--tone: var(--analysis); --w: 380px; --h: 360px; left: 1960px; top: 700px;" data-search="clip_metadata clip_id title caption hashtags created_at updated_at publishing metadata">
             <div class="table-head"><h2 class="table-name">clip_metadata</h2><span class="group">analysis</span></div>
-            <p class="purpose">Platform-specific titles, hooks, captions, CTAs, and risk flags.</p>
+            <p class="purpose">Titles, captions, and hashtags for output clips.</p>
             <ul class="columns">
               <li><span class="badge pk">pk</span><span>id</span><span class="column-type">String(36)</span></li>
               <li><span class="badge fk">fk</span><span>clip_id</span><span class="column-type">String(36)</span></li>
-              <li><span class="badge empty">.</span><span>platform</span><span class="column-type">String(64)</span></li>
               <li><span class="badge empty">.</span><span>title</span><span class="column-type">String(255)</span></li>
-              <li><span class="badge empty">.</span><span>hook</span><span class="column-type">Text</span></li>
               <li><span class="badge empty">.</span><span>caption</span><span class="column-type">Text</span></li>
-              <li><span class="badge empty">.</span><span>soft_cta</span><span class="column-type">Text</span></li>
-              <li><span class="badge empty">.</span><span>business_cta</span><span class="column-type">Text</span></li>
               <li><span class="badge empty">.</span><span>hashtags</span><span class="column-type">JSON</span></li>
-              <li><span class="badge empty">.</span><span>pinned_comment</span><span class="column-type">Text</span></li>
-              <li><span class="badge empty">.</span><span>thumbnail_concepts</span><span class="column-type">JSON</span></li>
-              <li><span class="badge empty">.</span><span>risk_flags</span><span class="column-type">JSON</span></li>
-              <li><span class="badge audit">ts</span><span>created_at</span><span class="column-type">DateTime(tz)</span></li>
-              <li><span class="badge audit">ts</span><span>updated_at</span><span class="column-type">DateTime(tz)</span></li>
-            </ul>
-          </article>
-
-          <article id="approval_events" class="table-card" style="--tone: var(--analysis); --w: 380px; --h: 320px; left: 1960px; top: 1360px;" data-search="approval_events clip_id status user_name comments created_at updated_at review audit approved rejected needs revision">
-            <div class="table-head"><h2 class="table-name">approval_events</h2><span class="group">analysis</span></div>
-            <p class="purpose">Clip review and audit events.</p>
-            <ul class="columns">
-              <li><span class="badge pk">pk</span><span>id</span><span class="column-type">String(36)</span></li>
-              <li><span class="badge fk">fk</span><span>clip_id</span><span class="column-type">String(36)</span></li>
-              <li><span class="badge empty">.</span><span>status</span><span class="column-type">String(64)</span></li>
-              <li><span class="badge empty">.</span><span>user_name</span><span class="column-type">String(255)</span></li>
-              <li><span class="badge empty">.</span><span>comments</span><span class="column-type">Text</span></li>
               <li><span class="badge audit">ts</span><span>created_at</span><span class="column-type">DateTime(tz)</span></li>
               <li><span class="badge audit">ts</span><span>updated_at</span><span class="column-type">DateTime(tz)</span></li>
             </ul>
@@ -1104,13 +1006,9 @@
               <tr data-search="episodes episode_contexts episode_id cascade one context unique"><td><code>episodes.id</code></td><td><code>episode_contexts.episode_id</code></td><td><code>episode_id</code></td><td>One episode -> zero or one context, enforced by unique FK.</td><td><code>ON DELETE CASCADE</code></td></tr>
               <tr data-search="episodes assets episode_id cascade media files"><td><code>episodes.id</code></td><td><code>assets.episode_id</code></td><td><code>episode_id</code></td><td>One episode -> zero or many assets.</td><td><code>ON DELETE CASCADE</code></td></tr>
               <tr data-search="episodes transcript_segments episode_id cascade transcript segments"><td><code>episodes.id</code></td><td><code>transcript_segments.episode_id</code></td><td><code>episode_id</code></td><td>One episode -> zero or many transcript segments.</td><td><code>ON DELETE CASCADE</code></td></tr>
-              <tr data-search="episodes analysis_runs episode_id cascade runs"><td><code>episodes.id</code></td><td><code>analysis_runs.episode_id</code></td><td><code>episode_id</code></td><td>One episode -> zero or many analysis runs.</td><td><code>ON DELETE CASCADE</code></td></tr>
               <tr data-search="episodes clip_candidates episode_id cascade clips"><td><code>episodes.id</code></td><td><code>clip_candidates.episode_id</code></td><td><code>episode_id</code></td><td>One episode -> zero or many clip candidates.</td><td><code>ON DELETE CASCADE</code></td></tr>
               <tr data-search="episodes export_packs episode_id cascade exports zip"><td><code>episodes.id</code></td><td><code>export_packs.episode_id</code></td><td><code>episode_id</code></td><td>One episode -> zero or many export packs.</td><td><code>ON DELETE CASCADE</code></td></tr>
-              <tr data-search="analysis_runs clip_candidates analysis_run_id cascade clips"><td><code>analysis_runs.id</code></td><td><code>clip_candidates.analysis_run_id</code></td><td><code>analysis_run_id</code></td><td>One analysis run -> zero or many clip candidates.</td><td><code>ON DELETE CASCADE</code></td></tr>
-              <tr data-search="clip_candidates clip_scores clip_id cascade unique score one"><td><code>clip_candidates.id</code></td><td><code>clip_scores.clip_id</code></td><td><code>clip_id</code></td><td>One clip -> zero or one score, enforced by unique FK.</td><td><code>ON DELETE CASCADE</code></td></tr>
-              <tr data-search="clip_candidates clip_metadata clip_id cascade metadata platform"><td><code>clip_candidates.id</code></td><td><code>clip_metadata.clip_id</code></td><td><code>clip_id</code></td><td>One clip -> zero or many metadata rows.</td><td><code>ON DELETE CASCADE</code></td></tr>
-              <tr data-search="clip_candidates approval_events clip_id cascade approvals review audit"><td><code>clip_candidates.id</code></td><td><code>approval_events.clip_id</code></td><td><code>clip_id</code></td><td>One clip -> zero or many approval events.</td><td><code>ON DELETE CASCADE</code></td></tr>
+              <tr data-search="clip_candidates clip_metadata clip_id cascade metadata"><td><code>clip_candidates.id</code></td><td><code>clip_metadata.clip_id</code></td><td><code>clip_id</code></td><td>One clip -> zero or many metadata rows.</td><td><code>ON DELETE CASCADE</code></td></tr>
               <tr data-search="clip_candidates rendered_clips clip_id cascade renders output"><td><code>clip_candidates.id</code></td><td><code>rendered_clips.clip_id</code></td><td><code>clip_id</code></td><td>One clip -> zero or many rendered output records.</td><td><code>ON DELETE CASCADE</code></td></tr>
             </tbody>
           </table>
@@ -1120,9 +1018,9 @@
       <aside class="panel">
         <h2>Architecture Notes</h2>
         <div class="card-list">
-          <p><strong>Workflow spine:</strong> <code>users</code> own <code>episodes</code>; episodes collect inputs, context, analysis runs, clips, and exports.</p>
-          <p><strong>Clip lineage:</strong> each <code>clip_candidates</code> row belongs to both an <code>episodes</code> row and the <code>analysis_runs</code> row that produced it.</p>
-          <p><strong>One-to-one child tables:</strong> <code>episode_contexts.episode_id</code> and <code>clip_scores.clip_id</code> are unique foreign keys.</p>
+          <p><strong>Workflow spine:</strong> <code>users</code> own <code>episodes</code>; episodes collect inputs, context, clips, and exports.</p>
+          <p><strong>Clip timing:</strong> each <code>clip_candidates</code> row stores start/end seconds; duration is computed in the API and render pipeline.</p>
+          <p><strong>One-to-one child table:</strong> <code>episode_contexts.episode_id</code> is a unique foreign key.</p>
           <p><strong>Cascade cleanup:</strong> deleting an episode removes child workflow data. Deleting a user only clears <code>episodes.owner_user_id</code>.</p>
         </div>
       </aside>
