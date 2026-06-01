@@ -1,4 +1,4 @@
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -117,8 +117,6 @@ class AnalysisRequest(BaseModel):
 
 class ClipStatusUpdate(BaseModel):
     status: Literal["draft", "recommended", "approved", "rejected", "exported"]
-    user_name: str | None = "Demo Reviewer"
-    comments: str | None = None
 
 
 class RenderRequest(BaseModel):
@@ -128,16 +126,9 @@ class RenderRequest(BaseModel):
 class MetadataRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    platform: str
     title: str
-    hook: str
     caption: str
-    soft_cta: str
-    business_cta: str
     hashtags: list[str]
-    pinned_comment: str | None
-    thumbnail_concepts: list[dict[str, Any]]
-    risk_flags: list[str]
 
 
 class RenderedClipRead(BaseModel):
@@ -155,17 +146,13 @@ class ClipRead(BaseModel):
 
     id: str
     episode_id: str
-    clip_type: str
     target_platform: str
-    purpose: str
-    moment_type: str
     status: str
     start_seconds: float
     end_seconds: float
     duration_seconds: float
     excerpt: str
     reasoning: str
-    rank: int
     metadata: list[MetadataRead]
     rendered_clips: list[RenderedClipRead]
 
@@ -202,7 +189,6 @@ class AssetRead(BaseModel):
     asset_type: str
     filename: str
     content_type: str | None
-    is_primary: bool
     has_extracted_text: bool
 
 
@@ -223,7 +209,6 @@ class ExportPackRead(BaseModel):
     id: str
     status: str
     filename: str | None
-    manifest: dict[str, Any]
     error: str | None
 
 

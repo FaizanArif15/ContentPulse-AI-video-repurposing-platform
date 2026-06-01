@@ -20,6 +20,15 @@ from app.services.observability import observation, safe_update
 from app.services.transcripts import seconds_to_timestamp
 
 
+SECTION_LABELS = {
+    "tiktok": "TikTok",
+    "instagram_reels": "Reels",
+    "youtube_shorts": "YouTube Shorts",
+    "linkedin": "LinkedIn",
+    "highlights": "Highlights",
+}
+
+
 async def create_export_pack(session: AsyncSession, episode_id: str) -> ExportPack:
     logger.info("Creating export pack episode_id={}", episode_id)
     with observation(
@@ -33,19 +42,20 @@ async def create_export_pack(session: AsyncSession, episode_id: str) -> ExportPa
             logger.warning("Export pack failed, episode not found episode_id={}", episode_id)
             raise ValueError("Episode not found")
 
-        pack = ExportPack(episode_id=episode_id, status="running", manifest={})
+        pack = ExportPack(episode_id=episode_id, status="running")
         session.add(pack)
         await session.flush()
         logger.info("Export pack record created episode_id={} export_pack_id={}", episode_id, pack.id)
+        clip_count: int | None = None
         try:
             context = await _episode_context(session, episode_id)
             clips = await _approved_clips(session, episode_id)
+            clip_count = len(clips)
             root = get_settings().exports_dir / episode_id / "handoff"
             if root.exists():
                 logger.debug("Removing previous handoff directory path={}", root)
                 shutil.rmtree(root)
             root.mkdir(parents=True, exist_ok=True)
-            manifest = _manifest(episode, clips)
             logger.info("Writing export assets episode_id={} clip_count={} root={}", episode_id, len(clips), root)
             _write_markdown(root / "handoff.md", episode, context, clips)
             _write_csv(root / "clips.csv", clips)
@@ -62,7 +72,6 @@ async def create_export_pack(session: AsyncSession, episode_id: str) -> ExportPa
             pack.status = "completed"
             pack.path = str(zip_path)
             pack.filename = zip_path.name
-            pack.manifest = manifest
             logger.info("Export pack completed episode_id={} export_pack_id={} zip_path={}", episode_id, pack.id, zip_path)
         except Exception as exc:
             pack.status = "failed"
@@ -81,7 +90,7 @@ async def create_export_pack(session: AsyncSession, episode_id: str) -> ExportPa
                 "export_pack_id": pack.id,
                 "status": pack.status,
                 "filename": pack.filename,
-                "clip_count": pack.manifest.get("clip_count") if pack.manifest else None,
+                "clip_count": clip_count,
             },
         )
         return pack
@@ -95,7 +104,7 @@ async def _approved_clips(session: AsyncSession, episode_id: str) -> list[ClipCa
             selectinload(ClipCandidate.metadata_items),
             selectinload(ClipCandidate.rendered_clips),
         )
-        .order_by(ClipCandidate.rank)
+        .order_by(ClipCandidate.target_platform, ClipCandidate.start_seconds)
     )
     clips = list(result.scalars())
     if not clips:
@@ -107,7 +116,7 @@ async def _approved_clips(session: AsyncSession, episode_id: str) -> list[ClipCa
                 selectinload(ClipCandidate.metadata_items),
                 selectinload(ClipCandidate.rendered_clips),
             )
-            .order_by(ClipCandidate.rank)
+            .order_by(ClipCandidate.target_platform, ClipCandidate.start_seconds)
             .limit(5)
         )
         clips = list(result.scalars())
@@ -120,27 +129,12 @@ async def _episode_context(session: AsyncSession, episode_id: str) -> EpisodeCon
     return result.scalar_one_or_none()
 
 
-def _manifest(episode: Episode, clips: list[ClipCandidate]) -> dict:
-    return {
-        "episode_id": episode.id,
-        "title": episode.title,
-        "clip_count": len(clips),
-        "clips": [
-            {
-                "id": clip.id,
-                "clip_type": clip.clip_type,
-                "target_platform": clip.target_platform,
-                "purpose": clip.purpose,
-                "start": seconds_to_timestamp(clip.start_seconds),
-                "end": seconds_to_timestamp(clip.end_seconds),
-            }
-            for clip in clips
-        ],
-    }
-
-
 def _guest_name(context: EpisodeContext | None) -> str:
     return context.guest_name if context and context.guest_name else "TBD"
+
+
+def _section_label(target_platform: str) -> str:
+    return SECTION_LABELS.get(target_platform, target_platform.replace("_", " ").title())
 
 
 def _write_markdown(
@@ -148,12 +142,11 @@ def _write_markdown(
 ) -> None:
     logger.debug("Writing markdown export path={} clip_count={}", path, len(clips))
     lines = [f"# {episode.title} Handoff", "", f"Guest: {_guest_name(context)}", ""]
-    for clip in clips:
+    for index, clip in enumerate(clips, start=1):
         lines.extend(
             [
-                f"## Output {clip.rank}: {clip.purpose}",
+                f"## Output {index}: {_section_label(clip.target_platform)}",
                 f"- Time: {seconds_to_timestamp(clip.start_seconds)} - {seconds_to_timestamp(clip.end_seconds)}",
-                f"- Moment: {clip.moment_type}",
                 f"- Reasoning: {clip.reasoning}",
                 "",
                 clip.excerpt,
@@ -163,11 +156,9 @@ def _write_markdown(
         for item in clip.metadata_items:
             lines.extend(
                 [
-                    f"### {item.platform}",
+                    f"### {clip.target_platform}",
                     f"Title: {item.title}",
-                    f"Hook: {item.hook}",
                     f"Caption: {item.caption}",
-                    f"CTA: {item.soft_cta}",
                     "",
                 ]
             )
@@ -178,12 +169,12 @@ def _write_csv(path: Path, clips: list[ClipCandidate]) -> None:
     logger.debug("Writing CSV export path={} clip_count={}", path, len(clips))
     with path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
-        writer.writerow(["rank", "purpose", "target_platform", "status", "start", "end", "excerpt"])
-        for clip in clips:
+        writer.writerow(["number", "section", "target_platform", "status", "start", "end", "excerpt"])
+        for index, clip in enumerate(clips, start=1):
             writer.writerow(
                 [
-                    clip.rank,
-                    clip.purpose,
+                    index,
+                    _section_label(clip.target_platform),
                     clip.target_platform,
                     clip.status,
                     seconds_to_timestamp(clip.start_seconds),
@@ -202,7 +193,7 @@ def _write_pdf(path: Path, episode: Episode, clips: list[ClipCandidate]) -> None
     pdf.drawString(48, y, f"{episode.title} Handoff")
     y -= 30
     pdf.setFont("Helvetica", 10)
-    for clip in clips:
+    for index, clip in enumerate(clips, start=1):
         if y < 120:
             pdf.showPage()
             y = height - 48
@@ -210,7 +201,7 @@ def _write_pdf(path: Path, episode: Episode, clips: list[ClipCandidate]) -> None
         pdf.drawString(
             48,
             y,
-            f"Output {clip.rank} | {clip.purpose} | {seconds_to_timestamp(clip.start_seconds)} - {seconds_to_timestamp(clip.end_seconds)}",
+            f"Output {index} | {_section_label(clip.target_platform)} | {seconds_to_timestamp(clip.start_seconds)} - {seconds_to_timestamp(clip.end_seconds)}",
         )
         y -= 16
         for line in _wrap(clip.reasoning, 95)[:4]:
@@ -227,8 +218,8 @@ def _write_docx(
     document = Document()
     document.add_heading(f"{episode.title} Handoff", 0)
     document.add_paragraph(f"Guest: {_guest_name(context)}")
-    for clip in clips:
-        document.add_heading(f"Output {clip.rank}: {clip.purpose}", level=1)
+    for index, clip in enumerate(clips, start=1):
+        document.add_heading(f"Output {index}: {_section_label(clip.target_platform)}", level=1)
         document.add_paragraph(
             f"{seconds_to_timestamp(clip.start_seconds)} - {seconds_to_timestamp(clip.end_seconds)}"
         )

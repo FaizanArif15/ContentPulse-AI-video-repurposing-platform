@@ -12,7 +12,6 @@ from sqlalchemy.orm import selectinload
 
 from app.db.session import get_session
 from app.models import (
-    ApprovalEvent,
     Asset,
     ClipCandidate,
     ClipMetadata,
@@ -404,7 +403,6 @@ async def upload_asset(
     episode_id: str,
     request: Request,
     asset_type: str = Form(...),
-    is_primary: bool = Form(False),
     file: UploadFile = File(...),
     session: AsyncSession = Depends(get_session),
 ) -> AssetRead:
@@ -420,7 +418,6 @@ async def upload_asset(
         content_type=file.content_type,
         path=str(path),
         extracted_text=extracted_text,
-        is_primary=is_primary,
     )
     session.add(asset)
     await session.commit()
@@ -458,7 +455,6 @@ async def upload_transcript(
                 filename=file.filename or path.name,
                 content_type=file.content_type,
                 path=str(path),
-                is_primary=True,
             )
             session.add(audio_asset)
             try:
@@ -503,7 +499,6 @@ async def upload_transcript(
                     content_type=file.content_type,
                     path=str(path),
                     extracted_text=extracted_text,
-                    is_primary=False,
                 )
             )
             source_format = file_suffix.lstrip(".") or source_format
@@ -534,13 +529,12 @@ async def upload_transcript(
 
     await session.execute(delete(TranscriptSegment).where(TranscriptSegment.episode_id == episode_id))
     for segment in parsed:
-        session.add(
-            TranscriptSegment(
-                episode_id=episode_id,
-                speaker=segment.speaker,
-                start_seconds=segment.start_seconds,
-                end_seconds=segment.end_seconds,
-                text=segment.text,
+            session.add(
+                TranscriptSegment(
+                    episode_id=episode_id,
+                    start_seconds=segment.start_seconds,
+                    end_seconds=segment.end_seconds,
+                    text=segment.text,
             )
         )
     await session.commit()
@@ -644,7 +638,6 @@ async def stream_analysis_events(
 async def list_clips(
     episode_id: str,
     request: Request,
-    clip_type: str | None = None,
     target_platform: str | None = None,
     status: str | None = None,
     session: AsyncSession = Depends(get_session),
@@ -659,10 +652,8 @@ async def list_clips(
             selectinload(ClipCandidate.metadata_items),
             selectinload(ClipCandidate.rendered_clips),
         )
-        .order_by(ClipCandidate.target_platform, ClipCandidate.rank)
+        .order_by(ClipCandidate.target_platform, ClipCandidate.start_seconds)
     )
-    if clip_type:
-        statement = statement.where(ClipCandidate.clip_type == clip_type)
     if target_platform:
         statement = statement.where(ClipCandidate.target_platform == target_platform)
     if status:
@@ -672,9 +663,8 @@ async def list_clips(
     result = await session.execute(statement)
     clips = [_clip_read(clip) for clip in result.scalars()]
     logger.info(
-        "Listed clips episode_id={} clip_type={} target_platform={} status={} count={}",
+        "Listed clips episode_id={} target_platform={} status={} count={}",
         episode_id,
-        clip_type,
         target_platform,
         status,
         len(clips),
@@ -712,14 +702,8 @@ async def update_clip_status(
         logger.warning("Cannot update clip status, clip not found clip_id={}", clip_id)
         raise HTTPException(status_code=404, detail="Clip not found")
     clip.status = payload.status
-    session.add(ApprovalEvent(clip_id=clip_id, **payload.model_dump()))
     await session.commit()
-    logger.info(
-        "Clip status updated clip_id={} status={} user_name={}",
-        clip_id,
-        payload.status,
-        payload.user_name,
-    )
+    logger.info("Clip status updated clip_id={} status={}", clip_id, payload.status)
     refreshed = await _get_owned_clip(session, clip_id, owner_user_id, include_details=True)
     if refreshed is None:
         raise HTTPException(status_code=404, detail="Clip not found")
@@ -740,7 +724,6 @@ async def delete_clip(
 
     episode_id = clip.episode_id
     await session.execute(delete(RenderedClip).where(RenderedClip.clip_id == clip_id))
-    await session.execute(delete(ApprovalEvent).where(ApprovalEvent.clip_id == clip_id))
     await session.execute(delete(ClipMetadata).where(ClipMetadata.clip_id == clip_id))
     await session.delete(clip)
     await session.commit()
@@ -808,7 +791,6 @@ async def export_episode(
         id=pack.id,
         status=pack.status,
         filename=pack.filename,
-        manifest=pack.manifest,
         error=pack.error,
     )
 
@@ -994,7 +976,6 @@ def _asset_read(asset: Asset) -> AssetRead:
         asset_type=asset.asset_type,
         filename=asset.filename,
         content_type=asset.content_type,
-        is_primary=asset.is_primary,
         has_extracted_text=bool(asset.extracted_text),
     )
 
@@ -1003,17 +984,13 @@ def _clip_read(clip: ClipCandidate) -> ClipRead:
     return ClipRead(
         id=clip.id,
         episode_id=clip.episode_id,
-        clip_type=clip.clip_type,
         target_platform=clip.target_platform,
-        purpose=clip.purpose,
-        moment_type=clip.moment_type,
         status=clip.status,
         start_seconds=clip.start_seconds,
         end_seconds=clip.end_seconds,
         duration_seconds=clip.duration_seconds,
         excerpt=clip.excerpt,
         reasoning=clip.reasoning,
-        rank=clip.rank,
         metadata=clip.metadata_items,
         rendered_clips=clip.rendered_clips,
     )

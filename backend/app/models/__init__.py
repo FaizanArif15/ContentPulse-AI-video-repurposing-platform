@@ -1,5 +1,4 @@
 from app.models.entities import (
-    ApprovalEvent,
     Asset,
     ClipCandidate,
     ClipMetadata,
@@ -12,7 +11,6 @@ from app.models.entities import (
 )
 
 __all__ = [
-    "ApprovalEvent",
     "Asset",
     "ClipCandidate",
     "ClipMetadata",

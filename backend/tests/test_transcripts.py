@@ -26,7 +26,7 @@ AI systems need better representation and governance.
 """
     segments = parse_transcript(content, "txt")
     assert len(segments) == 2
-    assert segments[0].speaker == "Jocelyn Byrne Houle"
+    assert segments[0].start_seconds == 2.053
     assert segments[1].start_seconds == 10.644
     assert "governance" in segments[1].text
 
@@ -35,11 +35,10 @@ def test_parse_vtt_cues() -> None:
     content = """WEBVTT
 
 00:00:01.000 --> 00:00:04.000
-Speaker: This is a strong hook.
+This is a strong opening.
 """
     segments = parse_transcript(content, "vtt")
     assert len(segments) == 1
-    assert segments[0].speaker == "Speaker"
     assert segments[0].end_seconds == 4
 
 
@@ -52,7 +51,7 @@ def test_audio_upload_detection() -> None:
 def test_verbose_audio_transcription_segments_are_normalized() -> None:
     response = SimpleNamespace(
         segments=[
-            SimpleNamespace(start=1.23456, end=4.56789, text="The opening hook.", avg_logprob=-0.2),
+            SimpleNamespace(start=1.23456, end=4.56789, text="The opening line.", avg_logprob=-0.2),
             SimpleNamespace(start=4.6, end=8.0, text=""),
         ]
     )
@@ -62,7 +61,7 @@ def test_verbose_audio_transcription_segments_are_normalized() -> None:
     assert len(segments) == 1
     assert segments[0].start_seconds == 1.235
     assert segments[0].end_seconds == 4.568
-    assert segments[0].text == "The opening hook."
+    assert segments[0].text == "The opening line."
 
 
 def test_plain_audio_transcription_falls_back_to_untimed_text() -> None:

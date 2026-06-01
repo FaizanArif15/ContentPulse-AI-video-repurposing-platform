@@ -20,7 +20,6 @@ from app.services.analysis import (
     _clip_text,
     _is_duplicate_window,
     _load_json_response,
-    _safe_moment_type,
     _supporting_document_payloads,
 )
 from app.services.llm import (
@@ -38,12 +37,11 @@ TRANSCRIPT_SEGMENT_TEXT_LIMIT = 700
 @dataclass(frozen=True)
 class SectionSpec:
     key: str
-    purpose: str
     target_platform: str
-    clip_type: str
     min_seconds: int
     max_seconds: int
     focus: str
+    label: str
 
 
 @dataclass(frozen=True)
@@ -80,48 +78,43 @@ class SectionGraphState(TypedDict, total=False):
 SECTION_SPECS: dict[str, SectionSpec] = {
     "tiktok": SectionSpec(
         key="tiktok",
-        purpose="TikTok",
         target_platform="tiktok",
-        clip_type="short",
         min_seconds=30,
         max_seconds=60,
-        focus="fast hook, trend-native pacing, high retention, and a strong first line",
+        focus="fast opening line, trend-native pacing, high retention, and a strong first line",
+        label="TikTok",
     ),
     "instagram_reels": SectionSpec(
         key="instagram_reels",
-        purpose="Reels",
         target_platform="instagram_reels",
-        clip_type="short",
         min_seconds=30,
         max_seconds=75,
         focus="visual/social shareability, concise insight, and a clean standalone takeaway",
+        label="Reels",
     ),
     "youtube_shorts": SectionSpec(
         key="youtube_shorts",
-        purpose="YouTube Shorts",
         target_platform="youtube_shorts",
-        clip_type="short",
         min_seconds=30,
         max_seconds=90,
         focus="searchable standalone idea, clear retention arc, and strong replay value",
+        label="YouTube Shorts",
     ),
     "linkedin": SectionSpec(
         key="linkedin",
-        purpose="LinkedIn",
         target_platform="linkedin",
-        clip_type="short",
         min_seconds=45,
         max_seconds=120,
         focus="executive relevance, business clarity, and practical B2B insight",
+        label="LinkedIn",
     ),
     "highlights": SectionSpec(
         key="highlights",
-        purpose="Highlight",
-        target_platform="generic",
-        clip_type="highlight",
+        target_platform="highlights",
         min_seconds=180,
         max_seconds=360,
         focus="deeper narrative, strategic value, and a complete 3-6 minute segment",
+        label="Highlights",
     ),
 }
 
@@ -212,10 +205,10 @@ async def _section_specialist(state: SectionGraphState) -> dict[str, Any]:
             job.spec.key,
             exc,
         )
-        raise SectionAnalysisError(f"{job.spec.purpose} section LLM failed: {exc}") from exc
+        raise SectionAnalysisError(f"{job.spec.label} section LLM failed: {exc}") from exc
 
     if not drafts:
-        message = f"{job.spec.purpose} section LLM returned no usable clips."
+        message = f"{job.spec.label} section LLM returned no usable clips."
         logger.error(
             "Section analysis failed episode_id={} section={} transcript_segments={} error={}",
             state["episode"].id,
@@ -238,7 +231,7 @@ async def _call_section_llm(
 ) -> list[DraftClip]:
     settings = get_settings()
     payload = _section_payload(state, job)
-    system_text = section_system_prompt(purpose=job.spec.purpose, focus=job.spec.focus)
+    system_text = section_system_prompt(section_label=job.spec.label, focus=job.spec.focus)
     user_text = section_user_prompt(payload)
     messages = [
         {"role": "system", "content": system_text},
@@ -249,7 +242,7 @@ async def _call_section_llm(
         "episode_title": state["episode"].title,
         "operation": "section_analysis_llm",
         "section": job.spec.key,
-        "purpose": job.spec.purpose,
+        "section_label": job.spec.label,
         "provider": state["request"].ai_provider,
         "prompt_version": SECTION_PROMPT_VERSION,
         "target_count": job.target_count,
@@ -303,9 +296,8 @@ def _section_payload(state: SectionGraphState, job: SectionJob) -> dict[str, Any
     return {
         "section": {
             "key": job.spec.key,
-            "purpose": job.spec.purpose,
+            "label": job.spec.label,
             "target_platform": job.spec.target_platform,
-            "clip_type": job.spec.clip_type,
             "target_count": job.target_count,
             "duration_min_seconds": job.spec.min_seconds,
             "duration_max_seconds": job.spec.max_seconds,
@@ -344,7 +336,6 @@ def _transcript_payloads(segments: list[TranscriptSegment]) -> list[dict[str, An
     return [
         {
             "index": index,
-            "speaker": segment.speaker,
             "start_seconds": round(segment.start_seconds, 3),
             "end_seconds": round(segment.end_seconds, 3),
             "text": _clip_text(segment.text, TRANSCRIPT_SEGMENT_TEXT_LIMIT),
@@ -381,17 +372,14 @@ def _section_drafts_from_response(
             continue
         metadata = _metadata_for_section(raw.get("platform_metadata"), job)
         draft = DraftClip(
-            clip_type=job.spec.clip_type,
             target_platform=job.spec.target_platform,
-            purpose=job.spec.purpose,
-            moment_type=_safe_moment_type(str(raw.get("moment_type") or "expert_insight")),
             start_seconds=round(start, 3),
             end_seconds=round(end, 3),
             excerpt=transcript_excerpt,
             reasoning=_clip_text(str(raw.get("reasoning") or "Selected by the section specialist."), 700),
             metadata_by_platform=metadata,
         )
-        if not _is_duplicate_window(drafts, draft.clip_type, draft.start_seconds, draft.end_seconds):
+        if not _is_duplicate_window(drafts, draft.start_seconds, draft.end_seconds):
             drafts.append(draft)
         if len(drafts) >= job.target_count:
             break
@@ -429,7 +417,7 @@ def _transcript_excerpt_for_window(
     segments: list[TranscriptSegment], start_seconds: float, end_seconds: float
 ) -> str:
     texts = [
-        f"{segment.speaker + ': ' if segment.speaker else ''}{segment.text}"
+        segment.text
         for segment in segments
         if segment.end_seconds > start_seconds and segment.start_seconds < end_seconds
     ]
@@ -449,23 +437,14 @@ def _metadata_for_section(value: object, job: SectionJob) -> dict[str, PlatformM
     if not isinstance(raw, dict):
         return {}
     title = _clip_text(str(raw.get("title") or ""), 95)
-    hook = _clip_text(str(raw.get("hook") or ""), 220)
     caption = _clip_text(str(raw.get("caption") or ""), 1200)
-    if not title or not hook or not caption:
+    if not title or not caption:
         return {}
     return {
         job.spec.target_platform: PlatformMetadataDraft(
             title=title,
-            hook=hook,
             caption=caption,
-            soft_cta=_clip_text(str(raw.get("soft_cta") or ""), 260)
-            or "Watch the full BetterTech conversation for the broader context.",
-            business_cta=_clip_text(str(raw.get("business_cta") or ""), 260)
-            or "Talk to TKXEL about turning AI strategy into practical product outcomes.",
             hashtags=_normalize_hashtags(raw.get("hashtags")),
-            pinned_comment=_clip_text(str(raw.get("pinned_comment") or ""), 260) or None,
-            thumbnail_concepts=_normalize_thumbnail_concepts(raw.get("thumbnail_concepts")),
-            risk_flags=_list_of_strings(raw.get("risk_flags"), limit=8),
         )
     }
 
@@ -480,22 +459,6 @@ def _normalize_hashtags(value: object) -> list[str]:
             tag = f"#{tag.lstrip('#')}"
         hashtags.append(tag.replace(" ", ""))
     return list(dict.fromkeys(hashtags))[:12] or ["#BetterTech", "#AI"]
-
-
-def _normalize_thumbnail_concepts(value: object) -> list[dict[str, Any]]:
-    if not isinstance(value, list):
-        return []
-    concepts: list[dict[str, Any]] = []
-    for item in value[:3]:
-        if isinstance(item, dict):
-            concepts.append(
-                {
-                    str(key): _clip_text(str(val), 220)
-                    for key, val in item.items()
-                    if val is not None
-                }
-            )
-    return concepts
 
 
 def _list_of_strings(value: object, limit: int) -> list[str]:

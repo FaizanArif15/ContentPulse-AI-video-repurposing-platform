@@ -8,8 +8,8 @@ from dataclasses import dataclass
 from loguru import logger
 
 
-SPEAKER_TS_RE = re.compile(
-    r"^(?P<speaker>.*?)\s*\((?P<ts>\d{1,2}:\d{2}(?::\d{2})?(?:[\.,]\d{1,3})?)\)\s*$"
+LABEL_TS_RE = re.compile(
+    r"^.*?\s*\((?P<ts>\d{1,2}:\d{2}(?::\d{2})?(?:[\.,]\d{1,3})?)\)\s*$"
 )
 INLINE_TS_RE = re.compile(
     r"^(?P<ts>\d{1,2}:\d{2}(?::\d{2})?(?:[\.,]\d{1,3})?)\s*[-–—:]\s*(?P<text>.+)$"
@@ -22,7 +22,6 @@ RANGE_RE = re.compile(
 
 @dataclass(frozen=True)
 class ParsedSegment:
-    speaker: str | None
     start_seconds: float
     end_seconds: float
     text: str
@@ -81,7 +80,6 @@ def _parse_csv(content: str) -> list[ParsedSegment]:
         end = timestamp_to_seconds(end_raw) if end_raw else start + _estimate_duration(text)
         segments.append(
             ParsedSegment(
-                speaker=row.get("speaker") or row.get("name"),
                 start_seconds=start,
                 end_seconds=end,
                 text=_clean_text(text),
@@ -106,13 +104,11 @@ def _parse_timed_cues(content: str) -> list[ParsedSegment]:
         if not match:
             continue
         body = " ".join(lines[range_line_index + 1 :])
-        speaker, text = _split_speaker_text(body)
         segments.append(
             ParsedSegment(
-                speaker=speaker,
                 start_seconds=timestamp_to_seconds(match.group("start")),
                 end_seconds=timestamp_to_seconds(match.group("end")),
-                text=_clean_text(text),
+                text=_clean_text(body),
             )
         )
     parsed = [segment for segment in segments if segment.text]
@@ -123,12 +119,11 @@ def _parse_timed_cues(content: str) -> list[ParsedSegment]:
 def _parse_riverside_txt(content: str) -> list[ParsedSegment]:
     lines = content.replace("\r\n", "\n").replace("\r", "\n").splitlines()
     segments: list[ParsedSegment] = []
-    speaker: str | None = None
     start: float | None = None
     buffer: list[str] = []
 
     def flush() -> None:
-        nonlocal buffer, speaker, start
+        nonlocal buffer, start
         if start is None:
             buffer = []
             return
@@ -136,7 +131,6 @@ def _parse_riverside_txt(content: str) -> list[ParsedSegment]:
         if text:
             segments.append(
                 ParsedSegment(
-                    speaker=speaker,
                     start_seconds=start,
                     end_seconds=start + _estimate_duration(text),
                     text=text,
@@ -148,15 +142,13 @@ def _parse_riverside_txt(content: str) -> list[ParsedSegment]:
         stripped = line.strip()
         if not stripped:
             continue
-        speaker_match = SPEAKER_TS_RE.match(stripped)
+        label_match = LABEL_TS_RE.match(stripped)
         inline_match = INLINE_TS_RE.match(stripped)
-        if speaker_match:
+        if label_match:
             flush()
-            speaker = _clean_text(speaker_match.group("speaker")) or None
-            start = timestamp_to_seconds(speaker_match.group("ts"))
+            start = timestamp_to_seconds(label_match.group("ts"))
         elif inline_match:
             flush()
-            speaker = None
             start = timestamp_to_seconds(inline_match.group("ts"))
             buffer = [inline_match.group("text")]
         else:
@@ -175,7 +167,6 @@ def _parse_untimed_text(content: str) -> list[ParsedSegment]:
         duration = _estimate_duration(text)
         segments.append(
             ParsedSegment(
-                speaker=None,
                 start_seconds=cursor,
                 end_seconds=cursor + duration,
                 text=text,
@@ -197,7 +188,6 @@ def _finalize_end_times(segments: list[ParsedSegment]) -> list[ParsedSegment]:
             end = max(segment.end_seconds, segment.start_seconds + 1)
         finalized.append(
             ParsedSegment(
-                speaker=segment.speaker,
                 start_seconds=round(segment.start_seconds, 3),
                 end_seconds=round(end, 3),
                 text=segment.text,
@@ -209,14 +199,6 @@ def _finalize_end_times(segments: list[ParsedSegment]) -> list[ParsedSegment]:
 def _estimate_duration(text: str) -> float:
     words = max(1, len(text.split()))
     return max(3.0, words / 2.6)
-
-
-def _split_speaker_text(body: str) -> tuple[str | None, str]:
-    if ":" in body:
-        speaker, text = body.split(":", 1)
-        if 1 <= len(speaker.split()) <= 6:
-            return _clean_text(speaker), text
-    return None, body
 
 
 def _clean_text(text: str) -> str:

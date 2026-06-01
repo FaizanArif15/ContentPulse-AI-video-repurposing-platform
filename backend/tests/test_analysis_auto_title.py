@@ -29,10 +29,7 @@ async def test_analyze_episode_generates_default_episode_title(monkeypatch) -> N
         return (
             [
                 DraftClip(
-                    clip_type="short",
-                    moment_type="expert_insight",
                     target_platform="linkedin",
-                    purpose="LinkedIn",
                     start_seconds=0,
                     end_seconds=60,
                     excerpt="AI strategy needs practical product outcomes.",
@@ -66,17 +63,14 @@ async def test_analyze_episode_generates_default_episode_title(monkeypatch) -> N
         ]
 
 
-async def test_analyze_episode_preserves_existing_outputs_and_continues_section_rank(monkeypatch) -> None:
+async def test_analyze_episode_preserves_existing_outputs(monkeypatch) -> None:
     sessionmaker = await _sessionmaker()
 
     async def fake_run_section_analysis(*_args, **_kwargs):
         return (
             [
                 DraftClip(
-                    clip_type="short",
-                    moment_type="expert_insight",
                     target_platform="linkedin",
-                    purpose="LinkedIn",
                     start_seconds=90,
                     end_seconds=150,
                     excerpt="A new output excerpt.",
@@ -93,16 +87,12 @@ async def test_analyze_episode_preserves_existing_outputs_and_continues_section_
         existing_clip = ClipCandidate(
             id="clip-existing",
             episode_id=episode.id,
-            clip_type="short",
             target_platform="linkedin",
-            purpose="LinkedIn",
-            moment_type="expert_insight",
             status="recommended",
             start_seconds=0,
             end_seconds=60,
             excerpt="Existing output excerpt.",
             reasoning="Existing reason.",
-            rank=2,
         )
         segment = TranscriptSegment(
             episode_id=episode.id,
@@ -117,12 +107,12 @@ async def test_analyze_episode_preserves_existing_outputs_and_continues_section_
 
         clips = (
             await session.execute(
-                select(ClipCandidate).order_by(ClipCandidate.rank)
+                select(ClipCandidate).order_by(ClipCandidate.start_seconds)
             )
         ).scalars().all()
         assert len(clips) == 2
         assert clips[0].id == "clip-existing"
-        assert [clip.rank for clip in clips] == [2, 3]
+        assert [clip.start_seconds for clip in clips] == [0, 90]
 
 
 async def _sessionmaker():

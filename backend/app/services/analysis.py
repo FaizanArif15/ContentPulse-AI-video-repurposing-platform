@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from loguru import logger
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
@@ -28,17 +28,8 @@ PLATFORM_LABELS = {
     "linkedin": "LinkedIn",
     "instagram_reels": "Instagram/Reels",
     "tiktok": "TikTok",
-    "generic": "Highlight",
+    "highlights": "Highlights",
 }
-
-MOMENT_TYPES = [
-    ("hot_take", {"wrong", "myth", "problem", "risk", "danger", "colonialism", "bias"}),
-    ("expert_insight", {"because", "means", "architecture", "model", "data", "strategy"}),
-    ("future_prediction", {"future", "next", "will", "trend", "years", "coming"}),
-    ("business_value", {"cost", "revenue", "growth", "customer", "business", "market"}),
-    ("practical_advice", {"should", "need", "how", "focus", "approach", "build"}),
-    ("story", {"when", "started", "company", "career", "customer", "example"}),
-]
 
 LLM_PROMPT_VERSION = "clip-selection-json-v1"
 LLM_TEMPERATURE = 0.2
@@ -51,26 +42,17 @@ SUPPORTING_DOCUMENT_CHAR_LIMIT = 2400
 @dataclass
 class PlatformMetadataDraft:
     title: str
-    hook: str
     caption: str
-    soft_cta: str
-    business_cta: str
     hashtags: list[str]
-    pinned_comment: str | None = None
-    thumbnail_concepts: list[dict[str, Any]] = field(default_factory=list)
-    risk_flags: list[str] = field(default_factory=list)
 
 
 @dataclass
 class DraftClip:
-    clip_type: str
-    moment_type: str
     start_seconds: float
     end_seconds: float
     excerpt: str
     reasoning: str
-    target_platform: str = "generic"
-    purpose: str = "Generic"
+    target_platform: str
     metadata_by_platform: dict[str, PlatformMetadataDraft] = field(default_factory=dict)
 
     @property
@@ -217,30 +199,19 @@ async def analyze_episode(
             data={"draft_count": len(drafts), "analysis_source": analysis_source},
         )
 
-        rank_offsets = await _section_rank_offsets(session, episode_id)
-        for rank, draft in enumerate(drafts, start=1):
-            purpose_rank = 1 + sum(
-                1 for item in drafts[: rank - 1] if item.target_platform == draft.target_platform
-            )
-            purpose_rank += rank_offsets.get(draft.target_platform, 0)
+        for draft in drafts:
             clip = ClipCandidate(
                 episode_id=episode_id,
-                clip_type=draft.clip_type,
                 target_platform=draft.target_platform,
-                purpose=draft.purpose,
-                moment_type=draft.moment_type,
                 status="recommended",
                 start_seconds=draft.start_seconds,
                 end_seconds=draft.end_seconds,
                 excerpt=draft.excerpt,
                 reasoning=draft.reasoning,
-                rank=purpose_rank,
             )
             session.add(clip)
             await session.flush()
-            metadata_platforms = list(draft.metadata_by_platform) or [draft.target_platform]
-            for platform in metadata_platforms:
-                session.add(_metadata_for_clip(clip.id, platform, episode, context, draft))
+            session.add(_metadata_for_clip(clip.id, draft.target_platform, context, draft))
 
         episode.status = "analyzed"
         summary = (
@@ -272,18 +243,6 @@ async def analyze_episode(
 
 def _should_auto_title_episode(episode: Episode) -> bool:
     return episode.title.strip().lower() == "untitled episode"
-
-
-async def _section_rank_offsets(session: AsyncSession, episode_id: str) -> dict[str, int]:
-    result = await session.execute(
-        select(ClipCandidate.target_platform, func.max(ClipCandidate.rank))
-        .where(ClipCandidate.episode_id == episode_id)
-        .group_by(ClipCandidate.target_platform)
-    )
-    return {
-        str(target_platform): int(max_rank or 0)
-        for target_platform, max_rank in result.all()
-    }
 
 
 def _supporting_document_payloads(documents: list[Asset]) -> list[dict[str, Any]]:
@@ -425,66 +384,33 @@ def _recover_json_string(content: str, key: str) -> str | None:
         return match.group(1)
 
 
-def _safe_moment_type(value: str) -> str:
-    normalized = value.strip().lower().replace("-", "_").replace(" ", "_")
-    allowed = {moment_type for moment_type, _ in MOMENT_TYPES}
-    return normalized if normalized in allowed else "expert_insight"
-
-
 def _metadata_for_clip(
     clip_id: str,
-    platform: str,
-    episode: Episode,
+    target_platform: str,
     context: EpisodeContext | None,
     draft: DraftClip,
 ) -> ClipMetadata:
-    llm_metadata = draft.metadata_by_platform.get(platform)
+    llm_metadata = draft.metadata_by_platform.get(target_platform)
     if llm_metadata is not None:
         return ClipMetadata(
             clip_id=clip_id,
-            platform=platform,
             title=llm_metadata.title,
-            hook=llm_metadata.hook,
             caption=llm_metadata.caption,
-            soft_cta=llm_metadata.soft_cta,
-            business_cta=llm_metadata.business_cta,
             hashtags=llm_metadata.hashtags,
-            pinned_comment=llm_metadata.pinned_comment,
-            thumbnail_concepts=llm_metadata.thumbnail_concepts,
-            risk_flags=llm_metadata.risk_flags,
         )
 
-    platform_label = PLATFORM_LABELS.get(platform, platform.replace("_", " ").title())
+    platform_label = PLATFORM_LABELS.get(target_platform, target_platform.replace("_", " ").title())
     topic = context.hot_topic if context and context.hot_topic else "AI strategy"
     title = _title_for(draft, topic)
-    hook = f"What if the strongest moment in this conversation is the part most teams overlook?"
-    if draft.clip_type == "highlight":
-        guest_name = context.guest_name if context and context.guest_name else "the guest"
-        hook = f"A deeper cut from {guest_name} on {topic}."
     caption = (
         f"{title}\n\n{_clip_text(draft.excerpt, 280)}\n\n"
         f"Built for {platform_label} with a focus on {topic}."
     )
     return ClipMetadata(
         clip_id=clip_id,
-        platform=platform,
         title=title,
-        hook=hook,
         caption=caption,
-        soft_cta="Watch the full BetterTech conversation for the broader context.",
-        business_cta="Talk to TKXEL about turning AI strategy into practical product outcomes.",
-        hashtags=_hashtags(topic, platform),
-        pinned_comment="Which part of this take should technology leaders debate next?",
-        thumbnail_concepts=[
-            {
-                "headline": title[:58],
-                "supporting_text": "Expert take from BetterTech",
-                "layout": "Guest headshot left, bold quote/right, BetterTech mark in corner.",
-                "tone": "sharp, credible, executive-friendly",
-                "risk": "Low if the title stays specific and avoids exaggerated claims.",
-            }
-        ],
-        risk_flags=[] if "guarantee" not in draft.excerpt.lower() else ["claims_review"],
+        hashtags=_hashtags(topic, target_platform),
     )
 
 
@@ -523,10 +449,8 @@ async def _get_supporting_documents(session: AsyncSession, episode_id: str) -> l
     return documents
 
 
-def _is_duplicate_window(drafts: list[DraftClip], clip_type: str, start: float, end: float) -> bool:
+def _is_duplicate_window(drafts: list[DraftClip], start: float, end: float) -> bool:
     for draft in drafts:
-        if draft.clip_type != clip_type:
-            continue
         overlap = max(0, min(end, draft.end_seconds) - max(start, draft.start_seconds))
         if overlap / max(1, min(end - start, draft.duration_seconds)) > 0.55:
             return True
@@ -534,12 +458,8 @@ def _is_duplicate_window(drafts: list[DraftClip], clip_type: str, start: float, 
 
 
 def _title_for(draft: DraftClip, topic: str) -> str:
-    if draft.clip_type == "highlight":
+    if draft.target_platform == "highlights":
         return f"The deeper BetterTech take on {topic}"[:95]
-    if draft.moment_type == "hot_take":
-        return f"The uncomfortable truth about {topic}"[:95]
-    if draft.moment_type == "future_prediction":
-        return f"What happens next in {topic}"[:95]
     return f"A sharp BetterTech insight on {topic}"[:95]
 
 

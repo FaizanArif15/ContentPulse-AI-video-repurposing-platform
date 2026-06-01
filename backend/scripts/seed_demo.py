@@ -55,11 +55,11 @@ async def main() -> None:
                     episode_plan="Find strong shorts and deeper highlights from Dr. Seth's AI governance discussion.",
                 )
             )
-            for path, asset_type, content_type, is_primary in [
-                (video_path, "video", "video/mp4", True),
-                (audio_path, "audio", "audio/wav", True),
-                (content_pdf, "guest_document", "application/pdf", False),
-                (questionnaire_pdf, "guest_document", "application/pdf", False),
+            for path, asset_type, content_type in [
+                (video_path, "video", "video/mp4"),
+                (audio_path, "audio", "audio/wav"),
+                (content_pdf, "guest_document", "application/pdf"),
+                (questionnaire_pdf, "guest_document", "application/pdf"),
             ]:
                 if path.exists():
                     logger.info(
@@ -76,7 +76,6 @@ async def main() -> None:
                             content_type=content_type,
                             path=str(path),
                             extracted_text=extract_text(path, content_type),
-                            is_primary=is_primary,
                         )
                     )
                 else:
@@ -88,7 +87,6 @@ async def main() -> None:
                     session.add(
                         TranscriptSegment(
                             episode_id=episode.id,
-                            speaker=segment.speaker,
                             start_seconds=segment.start_seconds,
                             end_seconds=segment.end_seconds,
                             text=segment.text,

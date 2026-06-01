@@ -145,7 +145,7 @@ async def _source_asset(session: AsyncSession, episode_id: str, asset_types: lis
     result = await session.execute(
         select(Asset)
         .where(Asset.episode_id == episode_id, Asset.asset_type.in_(asset_types))
-        .order_by(Asset.is_primary.desc(), Asset.created_at.desc())
+        .order_by(Asset.created_at.desc())
     )
     assets = result.scalars().all()
     for asset in assets:
@@ -198,7 +198,7 @@ def _output_path(clip: ClipCandidate, render_type: str) -> Path:
     settings = get_settings()
     directory = settings.exports_dir / clip.episode_id / "clips"
     directory.mkdir(parents=True, exist_ok=True)
-    stem = safe_filename(f"{clip.rank:02d}-{clip.target_platform}-{render_type}-{int(clip.start_seconds)}")
+    stem = safe_filename(f"{clip.target_platform}-{render_type}-{int(clip.start_seconds)}-{clip.id[:8]}")
     suffix = ".m4a" if render_type == "audio" else ".mp4"
     output = directory / f"{stem}{suffix}"
     logger.debug("Render output path prepared clip_id={} render_type={} path={}", clip.id, render_type, output)

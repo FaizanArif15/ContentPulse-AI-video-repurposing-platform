@@ -296,10 +296,10 @@ def title_prompt_payload(
     }
 
 
-def section_system_prompt(*, purpose: str, focus: str) -> str:
+def section_system_prompt(*, section_label: str, focus: str) -> str:
     return (
         "You are AURORA PRISM, a specialist B2B podcast editor. "
-        f"You only select outputs for {purpose}. "
+        f"You only select outputs for {section_label}. "
         f"Optimize for {focus}. "
         "Use supporting documents only as background context. "
         "Review the provided transcript segments directly and independently choose the best moments "
@@ -314,11 +314,6 @@ def section_user_prompt(payload: dict[str, Any]) -> str:
     schema = {
         "clips": [
             {
-                "clip_type": payload["section"]["clip_type"],
-                "moment_type": (
-                    "hot_take|expert_insight|future_prediction|business_value|"
-                    "practical_advice|story"
-                ),
                 "start_seconds": 123.0,
                 "end_seconds": 183.0,
                 "excerpt": "Transcript-grounded excerpt.",
@@ -326,22 +321,8 @@ def section_user_prompt(payload: dict[str, Any]) -> str:
                 "platform_metadata": {
                     target_platform: {
                         "title": "Section-native title under 95 characters",
-                        "hook": "Opening hook or overlay angle",
                         "caption": "Platform-ready caption",
-                        "soft_cta": "Low-pressure viewer CTA",
-                        "business_cta": "Business CTA for TKXEL when appropriate",
                         "hashtags": ["#BetterTech", "#AI"],
-                        "pinned_comment": "Question that invites replies",
-                        "thumbnail_concepts": [
-                            {
-                                "headline": "Short thumbnail headline",
-                                "supporting_text": "Optional supporting text",
-                                "layout": "Visual layout direction",
-                                "tone": "Tone words",
-                                "risk": "Claims/safety note",
-                            }
-                        ],
-                        "risk_flags": [],
                     }
                 },
             }

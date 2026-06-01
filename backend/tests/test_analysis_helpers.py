@@ -23,8 +23,8 @@ def test_load_json_response_recovers_complete_clip_objects() -> None:
     malformed = """
 	{
 	  "clips": [
-	    {"start_seconds": 10, "clip_type": "short"}
-	    {"start_seconds": 120, "clip_type": "highlight"}
+	    {"start_seconds": 10}
+	    {"start_seconds": 120}
 	  ],
 	  "summary": "Recovered response"
 	}
@@ -140,7 +140,7 @@ def test_section_prompt_specs_are_specialized() -> None:
     assert SECTION_SPECS["instagram_reels"].target_platform == "instagram_reels"
     assert SECTION_SPECS["youtube_shorts"].focus
     assert SECTION_SPECS["linkedin"].min_seconds == 45
-    assert SECTION_SPECS["highlights"].clip_type == "highlight"
+    assert SECTION_SPECS["highlights"].target_platform == "highlights"
 
 
 @pytest.mark.asyncio
@@ -180,23 +180,16 @@ async def test_section_specialist_selects_directly_from_transcript(
             {
               "clips": [
                 {
-                  "clip_type": "short",
-                  "moment_type": "expert_insight",
                   "start_seconds": 0,
                   "end_seconds": 40,
                   "reasoning": "Strong direct transcript selection.",
                   "platform_metadata": {
-                    "tiktok": {
-                      "title": "Practical AI Strategy",
-                      "hook": "Most AI plans miss this",
-                      "caption": "A grounded AI strategy moment.",
-                      "soft_cta": "Watch the full conversation.",
-                      "business_cta": "Talk to TKXEL.",
-                      "hashtags": ["#AI"],
-                      "thumbnail_concepts": [],
-                      "risk_flags": []
-                    }
-                  }
+	                    "tiktok": {
+	                      "title": "Practical AI Strategy",
+	                      "caption": "A grounded AI strategy moment.",
+	                      "hashtags": ["#AI"]
+	                    }
+	                  }
                 }
               ]
             }
@@ -227,19 +220,16 @@ def _section_state():
         "context": None,
         "segments": [
             SimpleNamespace(
-                speaker="Guest",
                 start_seconds=0,
                 end_seconds=20,
                 text="AI strategy needs clear product outcomes before any model choice.",
             ),
             SimpleNamespace(
-                speaker="Guest",
                 start_seconds=20,
                 end_seconds=45,
                 text="The practical lesson is to tie governance, data, and delivery to business value.",
             ),
             SimpleNamespace(
-                speaker="Host",
                 start_seconds=45,
                 end_seconds=90,
                 text="That gives technology leaders a sharper way to evaluate platform decisions.",

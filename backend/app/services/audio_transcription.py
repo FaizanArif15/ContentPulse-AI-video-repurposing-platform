@@ -123,7 +123,6 @@ def _segment_from_response(item: Any) -> ParsedSegment | None:
     start = float(_response_value(item, "start") or 0)
     end = float(_response_value(item, "end") or start + 1)
     return ParsedSegment(
-        speaker=None,
         start_seconds=round(max(0, start), 3),
         end_seconds=round(max(start + 1, end), 3),
         text=text,

@@ -37,17 +37,15 @@ async def test_owned_child_lookups_filter_by_episode_owner() -> None:
         clip = ClipCandidate(
             id="clip-b",
             episode_id=episode.id,
-            clip_type="short",
-            moment_type="expert_insight",
+            target_platform="linkedin",
             status="recommended",
             start_seconds=0,
             end_seconds=60,
             excerpt="A useful clip excerpt.",
             reasoning="A strong reason.",
-            rank=1,
         )
         rendered = RenderedClip(id="render-b", clip_id=clip.id, render_type="video", status="completed")
-        export = ExportPack(id="export-b", episode_id=episode.id, status="completed", manifest={})
+        export = ExportPack(id="export-b", episode_id=episode.id, status="completed")
         session.add_all([user_a, user_b, episode, clip, rendered, export])
         await session.commit()
 
@@ -96,17 +94,15 @@ async def test_delete_episode_removes_owned_episode_and_children() -> None:
         clip = ClipCandidate(
             id="clip-a",
             episode_id=episode.id,
-            clip_type="short",
-            moment_type="expert_insight",
+            target_platform="linkedin",
             status="recommended",
             start_seconds=0,
             end_seconds=60,
             excerpt="A useful clip excerpt.",
             reasoning="A strong reason.",
-            rank=1,
         )
         rendered = RenderedClip(id="render-a", clip_id=clip.id, render_type="video", status="completed")
-        export = ExportPack(id="export-a", episode_id=episode.id, status="completed", manifest={})
+        export = ExportPack(id="export-a", episode_id=episode.id, status="completed")
         session.add_all([user_a, episode, clip, rendered, export])
         await session.commit()
 
@@ -128,14 +124,12 @@ async def test_delete_clip_removes_owned_output() -> None:
         clip = ClipCandidate(
             id="clip-a",
             episode_id=episode.id,
-            clip_type="short",
-            moment_type="expert_insight",
+            target_platform="linkedin",
             status="recommended",
             start_seconds=0,
             end_seconds=60,
             excerpt="A useful clip excerpt.",
             reasoning="A strong reason.",
-            rank=1,
         )
         rendered = RenderedClip(id="render-a", clip_id=clip.id, render_type="video", status="completed")
         session.add_all([user_a, episode, clip, rendered])

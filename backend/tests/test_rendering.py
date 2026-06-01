@@ -31,14 +31,12 @@ async def test_render_clip_with_no_render_types_is_noop() -> None:
         clip = ClipCandidate(
             id="clip-a",
             episode_id=episode.id,
-            clip_type="short",
-            moment_type="expert_insight",
+            target_platform="linkedin",
             status="recommended",
             start_seconds=0,
             end_seconds=60,
             excerpt="A useful clip excerpt.",
             reasoning="A strong reason.",
-            rank=1,
         )
         session.add_all([episode, clip])
         await session.commit()
