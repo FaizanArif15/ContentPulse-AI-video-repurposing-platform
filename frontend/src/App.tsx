@@ -1,7 +1,9 @@
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   Activity,
+  Check,
   CheckCircle2,
+  ChevronDown,
   Clock3,
   Download,
   FileText,
@@ -76,6 +78,13 @@ const renderOptions = [
   ["audio", "Audio"]
 ];
 
+const statusFilterOptions = [
+  { value: "", label: "All statuses" },
+  { value: "recommended", label: "Recommended" },
+  { value: "approved", label: "Approved" },
+  { value: "rejected", label: "Rejected" }
+];
+
 const DEFAULT_AI_PROVIDER: AnalysisPayload["ai_provider"] = "azure_openai";
 const DEFAULT_ANALYSIS_MODE: AnalysisPayload["mode"] = "hybrid";
 const DOCUMENT_ACCEPT = ".pdf,.docx,.txt,.md,.csv,.vtt,.srt";
@@ -136,6 +145,101 @@ function formatDurationRange(minSeconds: number | null, maxSeconds: number | nul
     return `${minSeconds / 60}-${maxSeconds / 60}m`;
   }
   return `${minSeconds}-${maxSeconds}s`;
+}
+
+type DropdownOption = {
+  value: string;
+  label: string;
+};
+
+function ThemedDropdown({
+  label,
+  value,
+  options,
+  onChange
+}: {
+  label: string;
+  value: string;
+  options: DropdownOption[];
+  onChange: (value: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const dropdownId = useId();
+  const dropdownRef = useRef<HTMLDivElement | null>(null);
+  const selectedOption = options.find((option) => option.value === value) ?? options[0];
+
+  useEffect(() => {
+    if (!open) return;
+
+    function closeOnOutsideClick(event: PointerEvent) {
+      if (
+        event.target instanceof Node &&
+        dropdownRef.current &&
+        !dropdownRef.current.contains(event.target)
+      ) {
+        setOpen(false);
+      }
+    }
+
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    return () => document.removeEventListener("pointerdown", closeOnOutsideClick);
+  }, [open]);
+
+  function handleTriggerKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    if (event.key === "Escape") {
+      setOpen(false);
+      return;
+    }
+    if (event.key === "Enter" || event.key === " " || event.key === "ArrowDown") {
+      event.preventDefault();
+      setOpen(true);
+    }
+  }
+
+  return (
+    <div className={`custom-dropdown ${open ? "open" : ""}`} ref={dropdownRef}>
+      <span className="custom-dropdown-label">{label}</span>
+      <button
+        aria-controls={`${dropdownId}-menu`}
+        aria-expanded={open}
+        className="custom-dropdown-trigger"
+        onClick={() => setOpen((current) => !current)}
+        onKeyDown={handleTriggerKeyDown}
+        type="button"
+      >
+        <span className="custom-dropdown-value">{selectedOption.label}</span>
+        <ChevronDown size={15} />
+      </button>
+      {open && (
+        <div
+          aria-label={label}
+          className="custom-dropdown-menu"
+          id={`${dropdownId}-menu`}
+          role="listbox"
+        >
+          {options.map((option) => {
+            const selected = option.value === value;
+            return (
+              <button
+                aria-selected={selected}
+                className={`custom-dropdown-option ${selected ? "selected" : ""}`}
+                key={option.value || "all"}
+                onClick={() => {
+                  onChange(option.value);
+                  setOpen(false);
+                }}
+                role="option"
+                type="button"
+              >
+                <span>{option.label}</span>
+                {selected && <Check size={14} />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default function App() {
@@ -1051,12 +1155,12 @@ export default function App() {
             </div>
           )}
           <button
-            className="ghost icon-button"
+            className="ghost icon-button sidebar-collapse-button"
             onClick={() => setSidebarCollapsed((current) => !current)}
             aria-label={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}
             title={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}
           >
-            {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+            {sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
           </button>
         </div>
 
@@ -1079,7 +1183,14 @@ export default function App() {
             <UserRound size={18} />
           </div>
           <div>
-            <strong>{authSession.user.display_name}</strong>
+            <strong
+              className="profile-name-tooltip"
+              aria-label={authSession.user.display_name}
+              data-tooltip={authSession.user.display_name}
+              tabIndex={0}
+            >
+              <span>{authSession.user.display_name}</span>
+            </strong>
             <small>@{authSession.user.username}</small>
           </div>
           <button className="ghost icon-button" onClick={openSettings} aria-label="User settings" title="User settings">
@@ -1414,20 +1525,24 @@ export default function App() {
                 <h2>Outputs</h2>
               </div>
               <div className="filters">
-                <select value={purposeFilter} onChange={(event) => setPurposeFilter(event.target.value)}>
-                  <option value="">All sections</option>
-                  {outputSections.map((section) => (
-                    <option key={section.key} value={section.targetPlatform}>
-                      {section.label}
-                    </option>
-                  ))}
-                </select>
-                <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
-                  <option value="">All statuses</option>
-                  <option value="recommended">Recommended</option>
-                  <option value="approved">Approved</option>
-                  <option value="rejected">Rejected</option>
-                </select>
+                <ThemedDropdown
+                  label="Section"
+                  value={purposeFilter}
+                  options={[
+                    { value: "", label: "All sections" },
+                    ...outputSections.map((section) => ({
+                      value: section.targetPlatform,
+                      label: section.label
+                    }))
+                  ]}
+                  onChange={setPurposeFilter}
+                />
+                <ThemedDropdown
+                  label="Status"
+                  value={statusFilter}
+                  options={statusFilterOptions}
+                  onChange={setStatusFilter}
+                />
               </div>
             </div>
             <div className="clip-list">
