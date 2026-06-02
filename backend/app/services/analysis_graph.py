@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import operator
 from dataclasses import dataclass, replace
 from typing import Annotated, Any, TypedDict
@@ -23,15 +24,28 @@ from app.services.analysis import (
     _supporting_document_payloads,
 )
 from app.services.llm import (
+    RESPONSES_FILE_INPUT_PROVIDERS,
     SECTION_PROMPT_VERSION,
+    LLMCallResult,
+    call_openai_responses_with_files,
     call_langchain_chat,
+    section_response_text_format,
     section_system_prompt,
     section_user_prompt,
+)
+from app.services.llm_files import (
+    LLMFileInput,
+    azure_document_file_input,
+    azure_text_file_input,
+    llm_file_manifest,
+    openai_document_file_input,
+    openai_text_file_input,
 )
 
 
 SECTION_ORDER = ("tiktok", "instagram_reels", "youtube_shorts", "linkedin", "highlights")
 TRANSCRIPT_SEGMENT_TEXT_LIMIT = 700
+SECTION_DURATION_BOUNDARY_TOLERANCE_SECONDS = 2.0
 
 
 @dataclass(frozen=True)
@@ -220,7 +234,15 @@ async def _section_specialist(state: SectionGraphState) -> dict[str, Any]:
 
     return {
         "section_results": [
-            SectionResult(key=job.spec.key, drafts=drafts, source="llm_transcript")
+            SectionResult(
+                key=job.spec.key,
+                drafts=drafts,
+                source=(
+                    "llm_file_inputs"
+                    if state["request"].ai_provider in RESPONSES_FILE_INPUT_PROVIDERS
+                    else "llm_transcript"
+                ),
+            )
         ]
     }
 
@@ -231,12 +253,18 @@ async def _call_section_llm(
 ) -> list[DraftClip]:
     settings = get_settings()
     payload = _section_payload(state, job)
-    system_text = section_system_prompt(section_label=job.spec.label, focus=job.spec.focus)
-    user_text = section_user_prompt(payload)
-    messages = [
-        {"role": "system", "content": system_text},
-        {"role": "user", "content": user_text},
-    ]
+    provider = state["request"].ai_provider
+    use_file_inputs = provider in RESPONSES_FILE_INPUT_PROVIDERS
+    file_inputs = _section_file_inputs(state, provider=provider) if use_file_inputs else []
+    system_text = section_system_prompt(
+        section_label=job.spec.label,
+        focus=job.spec.focus,
+        uses_file_inputs=use_file_inputs,
+    )
+    user_text = section_user_prompt(
+        payload,
+        file_manifest=llm_file_manifest(file_inputs) if use_file_inputs else None,
+    )
     trace_metadata = {
         "episode_id": state["episode"].id,
         "episode_title": state["episode"].title,
@@ -247,36 +275,124 @@ async def _call_section_llm(
         "prompt_version": SECTION_PROMPT_VERSION,
         "target_count": job.target_count,
         "transcript_segment_count": len(state["segments"]),
+        "input_file_count": len(file_inputs),
         "capture_llm_io": settings.langfuse_capture_llm_io,
     }
 
+    result = await _invoke_section_llm(
+        settings=settings,
+        provider=provider,
+        use_file_inputs=use_file_inputs,
+        system_text=system_text,
+        user_text=user_text,
+        payload=payload,
+        file_inputs=file_inputs,
+        metadata=trace_metadata,
+        text_format=section_response_text_format(
+            job.spec.target_platform,
+            max_clips=job.target_count,
+        ),
+    )
+    parsed = _load_json_response(result.content)
+    drafts = _section_drafts_from_response(parsed, job, state["segments"])
+    if len(drafts) < job.target_count:
+        missing_count = job.target_count - len(drafts)
+        logger.warning(
+            "Section LLM returned fewer usable clips than requested episode_id={} section={} requested={} valid={} retry_missing={}",
+            state["episode"].id,
+            job.spec.key,
+            job.target_count,
+            len(drafts),
+            missing_count,
+        )
+        retry_user_text = section_user_prompt(
+            payload,
+            file_manifest=llm_file_manifest(file_inputs) if use_file_inputs else None,
+            required_clip_count=missing_count,
+            accepted_windows=_draft_windows(drafts),
+        )
+        retry_result = await _invoke_section_llm(
+            settings=settings,
+            provider=provider,
+            use_file_inputs=use_file_inputs,
+            system_text=system_text,
+            user_text=retry_user_text,
+            payload=payload,
+            file_inputs=file_inputs,
+            metadata={
+                **trace_metadata,
+                "retry_attempt": 1,
+                "accepted_output_count": len(drafts),
+                "missing_output_count": missing_count,
+            },
+            text_format=section_response_text_format(
+                job.spec.target_platform,
+                max_clips=missing_count,
+            ),
+        )
+        retry_parsed = _load_json_response(retry_result.content)
+        retry_drafts = _section_drafts_from_response(retry_parsed, job, state["segments"])
+        drafts = _merge_section_drafts(drafts, retry_drafts, job.target_count)
     logger.info(
-        "Calling section LLM episode_id={} section={} transcript_segments={}",
+        "Section LLM response parsed episode_id={} section={} requested_output_count={} valid_output_count={}",
         state["episode"].id,
         job.spec.key,
-        len(state["segments"]),
+        job.target_count,
+        len(drafts),
     )
-    result = await call_langchain_chat(
+    return drafts[: job.target_count]
+
+
+async def _invoke_section_llm(
+    *,
+    settings: Any,
+    provider: str,
+    use_file_inputs: bool,
+    system_text: str,
+    user_text: str,
+    payload: dict[str, Any],
+    file_inputs: list[LLMFileInput],
+    metadata: dict[str, Any],
+    text_format: dict[str, Any] | None = None,
+) -> LLMCallResult:
+    logger.info(
+        "Calling section LLM episode_id={} section={} transcript_segments={}",
+        metadata["episode_id"],
+        metadata["section"],
+        metadata["transcript_segment_count"],
+    )
+    if use_file_inputs:
+        return await call_openai_responses_with_files(
+            operation="section_analysis_llm",
+            name="llm_section_analysis",
+            settings=settings,
+            provider=provider,
+            system_text=system_text,
+            user_text=user_text,
+            payload=payload,
+            file_inputs=file_inputs,
+            metadata=metadata,
+            temperature=LLM_TEMPERATURE,
+            max_tokens=LLM_MAX_TOKENS,
+            prompt_version=f"{LLM_PROMPT_VERSION}:{SECTION_PROMPT_VERSION}",
+            text_format=text_format,
+        )
+    messages = [
+        {"role": "system", "content": system_text},
+        {"role": "user", "content": user_text},
+    ]
+    return await call_langchain_chat(
         operation="section_analysis_llm",
         name="llm_section_analysis",
-        provider=state["request"].ai_provider,
+        provider=provider,
         settings=settings,
         messages=messages,
         payload=payload,
-        metadata=trace_metadata,
+        metadata=metadata,
         temperature=LLM_TEMPERATURE,
         max_tokens=LLM_MAX_TOKENS,
         prompt_version=f"{LLM_PROMPT_VERSION}:{SECTION_PROMPT_VERSION}",
     )
-    parsed = _load_json_response(result.content)
-    drafts = _section_drafts_from_response(parsed, job, state["segments"])
-    logger.info(
-        "Section LLM response parsed episode_id={} section={} valid_output_count={}",
-        state["episode"].id,
-        job.spec.key,
-        len(drafts),
-    )
-    return drafts[: job.target_count]
 
 
 def _merge_results(state: SectionGraphState) -> dict[str, Any]:
@@ -312,11 +428,64 @@ def _section_payload(state: SectionGraphState, job: SectionJob) -> dict[str, Any
         "request": state["request"].model_dump(),
         "transcript": {
             "segment_count": len(state["segments"]),
-            "duration_seconds": round(state["segments"][-1].end_seconds, 3) if state["segments"] else 0,
+            "duration_seconds": (
+                round(state["segments"][-1].end_seconds, 3) if state["segments"] else 0
+            ),
             "segments": _transcript_payloads(state["segments"]),
         },
         "supporting_documents": _supporting_document_payloads(state["supporting_documents"]),
     }
+
+
+def _section_file_inputs(state: SectionGraphState, *, provider: str) -> list[LLMFileInput]:
+    transcript_payload = {
+        "segment_count": len(state["segments"]),
+        "duration_seconds": round(state["segments"][-1].end_seconds, 3) if state["segments"] else 0,
+        "segments": _transcript_file_payloads(state["segments"]),
+    }
+    transcript_text = json.dumps(transcript_payload, ensure_ascii=True, indent=2)
+    description = "Exact transcript timeline with segment indexes, start/end seconds, and text."
+    if provider == "azure_openai":
+        files = [
+            azure_text_file_input(
+                filename="transcript.pdf",
+                text=transcript_text,
+                description=description,
+            )
+        ]
+    else:
+        files = [
+            openai_text_file_input(
+                filename="transcript.json",
+                text=transcript_text,
+                content_type="application/json",
+                description=description,
+            )
+        ]
+    for document in state["supporting_documents"]:
+        file_input = _supporting_document_file_input(document, provider=provider)
+        if file_input is not None:
+            files.append(file_input)
+    return files
+
+
+def _supporting_document_file_input(document: Asset, *, provider: str) -> LLMFileInput | None:
+    description = (
+        f"Supporting document ({document.asset_type}) for guest/interviewer context, "
+        "questions, scripts, plans, or brand background."
+    )
+    file_input = (
+        azure_document_file_input(document, description=description)
+        if provider == "azure_openai"
+        else openai_document_file_input(document, description=description)
+    )
+    if file_input is None:
+        logger.warning(
+            "Skipping unsupported document for OpenAI file input asset_id={} filename={}",
+            document.id,
+            document.filename,
+        )
+    return file_input
 
 
 def _context_payload(context: EpisodeContext | None) -> dict[str, Any]:
@@ -339,6 +508,18 @@ def _transcript_payloads(segments: list[TranscriptSegment]) -> list[dict[str, An
             "start_seconds": round(segment.start_seconds, 3),
             "end_seconds": round(segment.end_seconds, 3),
             "text": _clip_text(segment.text, TRANSCRIPT_SEGMENT_TEXT_LIMIT),
+        }
+        for index, segment in enumerate(segments, start=1)
+    ]
+
+
+def _transcript_file_payloads(segments: list[TranscriptSegment]) -> list[dict[str, Any]]:
+    return [
+        {
+            "index": index,
+            "start_seconds": round(segment.start_seconds, 3),
+            "end_seconds": round(segment.end_seconds, 3),
+            "text": segment.text,
         }
         for index, segment in enumerate(segments, start=1)
     ]
@@ -386,6 +567,30 @@ def _section_drafts_from_response(
     return drafts
 
 
+def _merge_section_drafts(
+    accepted: list[DraftClip],
+    candidates: list[DraftClip],
+    target_count: int,
+) -> list[DraftClip]:
+    merged = list(accepted)
+    for candidate in candidates:
+        if not _is_duplicate_window(merged, candidate.start_seconds, candidate.end_seconds):
+            merged.append(candidate)
+        if len(merged) >= target_count:
+            break
+    return merged
+
+
+def _draft_windows(drafts: list[DraftClip]) -> list[dict[str, float]]:
+    return [
+        {
+            "start_seconds": draft.start_seconds,
+            "end_seconds": draft.end_seconds,
+        }
+        for draft in drafts
+    ]
+
+
 def _coerce_section_window(
     raw: dict[str, Any], segments: list[TranscriptSegment], job: SectionJob
 ) -> tuple[float, float] | None:
@@ -402,6 +607,19 @@ def _coerce_section_window(
     end = max(start + 1, min(end, transcript_end))
     duration = end - start
     if job.spec.min_seconds <= duration <= job.spec.max_seconds:
+        return start, end
+    lower_limit = max(1.0, job.spec.min_seconds - SECTION_DURATION_BOUNDARY_TOLERANCE_SECONDS)
+    upper_limit = job.spec.max_seconds + SECTION_DURATION_BOUNDARY_TOLERANCE_SECONDS
+    if lower_limit <= duration <= upper_limit:
+        logger.info(
+            "Accepted section clip inside boundary tolerance section={} duration={} lower_limit={} upper_limit={} min={} max={}",
+            job.spec.key,
+            duration,
+            lower_limit,
+            upper_limit,
+            job.spec.min_seconds,
+            job.spec.max_seconds,
+        )
         return start, end
     logger.warning(
         "Skipping section clip outside duration constraints section={} duration={} min={} max={}",

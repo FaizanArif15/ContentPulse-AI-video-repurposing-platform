@@ -15,12 +15,15 @@ async def test_analyze_episode_generates_default_episode_title(monkeypatch) -> N
     sessionmaker = await _sessionmaker()
     title_calls: list[dict[str, object]] = []
 
-    async def fake_suggest_episode_title(episode, context, segments, provider):
+    async def fake_suggest_episode_title(
+        episode, context, segments, provider, supporting_documents
+    ):
         title_calls.append(
             {
                 "episode_id": episode.id,
                 "segment_count": len(list(segments)),
                 "provider": provider,
+                "supporting_document_count": len(list(supporting_documents)),
             }
         )
         return "Generated LLM Title"
@@ -59,7 +62,12 @@ async def test_analyze_episode_generates_default_episode_title(monkeypatch) -> N
         assert result.status == "completed"
         assert episode.title == "Generated LLM Title"
         assert title_calls == [
-            {"episode_id": "episode-a", "segment_count": 1, "provider": "azure_openai"}
+            {
+                "episode_id": "episode-a",
+                "segment_count": 1,
+                "provider": "azure_openai",
+                "supporting_document_count": 0,
+            }
         ]
 
 

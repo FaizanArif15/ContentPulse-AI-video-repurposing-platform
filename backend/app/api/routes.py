@@ -48,7 +48,7 @@ from app.schemas.api import (
 )
 from app.core.config import get_settings
 from app.services.ai_clients import provider_status
-from app.services.analysis import analyze_episode
+from app.services.analysis import SUPPORTING_DOCUMENT_ASSET_TYPES, analyze_episode
 from app.services.analysis_events import analysis_event_stream, publish_analysis_event
 from app.services.audio_transcription import (
     AudioTranscriptionUnavailable,
@@ -69,6 +69,10 @@ from app.services.auth import (
 from app.services.assets import save_upload
 from app.services.exports import create_export_pack
 from app.services.llm import suggest_episode_title
+from app.services.llm_files import (
+    is_openai_input_file_supported,
+    supported_openai_input_file_extensions_text,
+)
 from app.services.observability import langfuse_status
 from app.services.rendering import RenderPreconditionError, render_clip
 from app.services.transcripts import parse_transcript
@@ -410,6 +414,17 @@ async def upload_asset(
         logger.warning("Cannot upload asset, episode not found episode_id={}", episode_id)
         raise HTTPException(status_code=404, detail="Episode not found")
     asset_type = asset_type.strip().lower()
+    if (
+        asset_type in SUPPORTING_DOCUMENT_ASSET_TYPES
+        and not is_openai_input_file_supported(file.filename)
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Unsupported document extension for OpenAI file input. "
+                f"Supported extensions: {supported_openai_input_file_extensions_text()}"
+            ),
+        )
     path, extracted_text = await save_upload(episode_id, file, asset_type)
     asset = Asset(
         episode_id=episode_id,

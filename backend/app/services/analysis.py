@@ -180,8 +180,9 @@ async def analyze_episode(
             episode.title = await suggest_episode_title(
                 episode,
                 context,
-                segments[:8],
+                segments,
                 request.ai_provider,
+                supporting_documents,
             )
             if episode.title != original_title:
                 generated_title = episode.title
@@ -271,19 +272,37 @@ def _load_json_response(content: str) -> dict[str, Any]:
             exc,
             len(content),
         )
-        recovered = _recover_llm_json_response(content)
-        if recovered is not None:
-            return recovered
-        match = re.search(r"\{.*\}", content, flags=re.DOTALL)
-        if not match:
-            raise ValueError("LLM response did not contain JSON")
-        try:
-            parsed = json.loads(match.group(0))
-        except json.JSONDecodeError as nested_exc:
-            raise ValueError(f"LLM response JSON was malformed: {nested_exc}") from nested_exc
+        parsed = _loads_json_lenient(content)
+        if parsed is None:
+            recovered = _recover_llm_json_response(content)
+            if recovered is not None:
+                return recovered
+            match = re.search(r"\{.*\}", content, flags=re.DOTALL)
+            if not match:
+                raise ValueError("LLM response did not contain JSON")
+            parsed = _loads_json_lenient(match.group(0))
+            if parsed is None:
+                raise ValueError(f"LLM response JSON was malformed: {exc}") from exc
+    if isinstance(parsed, str):
+        nested = _loads_json_lenient(parsed)
+        if nested is not None:
+            parsed = nested
     if not isinstance(parsed, dict):
         raise ValueError("LLM JSON response must be an object")
     return parsed
+
+
+def _loads_json_lenient(content: str) -> Any | None:
+    try:
+        return json.loads(content, strict=False)
+    except json.JSONDecodeError:
+        match = re.search(r"\{.*\}", content, flags=re.DOTALL)
+        if not match:
+            return None
+        try:
+            return json.loads(match.group(0), strict=False)
+        except json.JSONDecodeError:
+            return None
 
 
 def _recover_llm_json_response(content: str) -> dict[str, Any] | None:
@@ -363,7 +382,7 @@ def _recover_json_objects(content: str) -> list[dict[str, Any]]:
             if depth == 0 and start is not None:
                 raw_object = content[start : index + 1]
                 try:
-                    parsed = json.loads(raw_object)
+                    parsed = json.loads(raw_object, strict=False)
                 except json.JSONDecodeError as exc:
                     logger.warning("Skipping malformed recovered LLM clip object error={}", exc)
                 else:
@@ -379,7 +398,7 @@ def _recover_json_string(content: str, key: str) -> str | None:
     if not match:
         return None
     try:
-        return json.loads(f'"{match.group(1)}"')
+        return json.loads(f'"{match.group(1)}"', strict=False)
     except json.JSONDecodeError:
         return match.group(1)
 
@@ -438,11 +457,8 @@ async def _get_supporting_documents(session: AsyncSession, episode_id: str) -> l
         .where(
             Asset.episode_id == episode_id,
             Asset.asset_type.in_(SUPPORTING_DOCUMENT_ASSET_TYPES),
-            Asset.extracted_text.is_not(None),
-            Asset.extracted_text != "",
         )
         .order_by(Asset.created_at.desc())
-        .limit(SUPPORTING_DOCUMENT_LIMIT)
     )
     documents = list(result.scalars())
     logger.debug("Loaded supporting documents episode_id={} count={}", episode_id, len(documents))

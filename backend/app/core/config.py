@@ -47,6 +47,7 @@ class Settings(BaseSettings):
     langfuse_capture_llm_io: bool = True
     langfuse_max_llm_io_chars: int = 250000
     llm_analysis_parallelism: int = 4
+    openai_responses_timeout_seconds: int = 180
     log_level: str = "INFO"
     log_to_file: bool = True
     log_file: Path | None = None
@@ -121,6 +122,11 @@ class Settings(BaseSettings):
     @classmethod
     def normalize_llm_analysis_parallelism(cls, value: int) -> int:
         return max(1, min(16, value))
+
+    @field_validator("openai_responses_timeout_seconds")
+    @classmethod
+    def normalize_openai_responses_timeout_seconds(cls, value: int) -> int:
+        return max(30, min(600, value))
 
     @property
     def uploads_dir(self) -> Path:

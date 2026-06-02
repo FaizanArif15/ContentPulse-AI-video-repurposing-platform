@@ -1,7 +1,10 @@
+import json
+from io import BytesIO
 from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
+from pypdf import PdfReader
 
 from app.schemas.api import AnalysisRequest
 from app.services.analysis import (
@@ -34,6 +37,33 @@ def test_load_json_response_recovers_complete_clip_objects() -> None:
 
     assert parsed["summary"] == "Recovered response"
     assert [clip["start_seconds"] for clip in parsed["clips"]] == [10, 120]
+
+
+def test_load_json_response_accepts_unescaped_control_chars_in_strings() -> None:
+    malformed = (
+        '{"clips": [{"start_seconds": 10, "end_seconds": 200, '
+        '"excerpt": "first line\nsecond line", "reasoning": "good", '
+        '"platform_metadata": {"highlights": {"title": "Title", '
+        '"caption": "line one\nline two", "hashtags": ["#AI"]}}}], '
+        '"summary": "summary line one\nsummary line two"}'
+    )
+
+    parsed = _load_json_response(malformed)
+
+    assert parsed["summary"] == "summary line one\nsummary line two"
+    assert parsed["clips"][0]["excerpt"] == "first line\nsecond line"
+    assert parsed["clips"][0]["platform_metadata"]["highlights"]["caption"] == (
+        "line one\nline two"
+    )
+
+
+def test_load_json_response_decodes_nested_json_string() -> None:
+    nested = '{"clips": [], "summary": "Wrapped JSON"}'
+    json_string = json.dumps(nested)
+    parsed = _load_json_response(json_string)
+
+    assert json_string.startswith('"')
+    assert parsed == {"clips": [], "summary": "Wrapped JSON"}
 
 
 def test_langfuse_llm_input_includes_raw_messages_when_capture_enabled() -> None:
@@ -143,12 +173,48 @@ def test_section_prompt_specs_are_specialized() -> None:
     assert SECTION_SPECS["highlights"].target_platform == "highlights"
 
 
+def test_section_window_accepts_near_min_duration_boundary() -> None:
+    job = SectionJob(spec=SECTION_SPECS["linkedin"], target_count=1)
+    segments = [
+        SimpleNamespace(start_seconds=0, end_seconds=40, text="First part."),
+        SimpleNamespace(start_seconds=40, end_seconds=90, text="Second part."),
+    ]
+
+    window = analysis_graph._coerce_section_window(
+        {"start_seconds": 10, "end_seconds": 54.192},
+        segments,
+        job,
+    )
+
+    assert window == pytest.approx((10, 54.192))
+
+
+def test_section_window_rejects_large_duration_miss() -> None:
+    job = SectionJob(spec=SECTION_SPECS["linkedin"], target_count=1)
+    segments = [
+        SimpleNamespace(start_seconds=0, end_seconds=40, text="First part."),
+        SimpleNamespace(start_seconds=40, end_seconds=90, text="Second part."),
+    ]
+
+    window = analysis_graph._coerce_section_window(
+        {"start_seconds": 10, "end_seconds": 50},
+        segments,
+        job,
+    )
+
+    assert window is None
+
+
 @pytest.mark.asyncio
 async def test_section_specialist_raises_when_llm_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def fake_call_langchain_chat(**_kwargs):
+    async def fake_call_openai_responses_with_files(**_kwargs):
         raise RuntimeError("provider unavailable")
 
-    monkeypatch.setattr(analysis_graph, "call_langchain_chat", fake_call_langchain_chat)
+    monkeypatch.setattr(
+        analysis_graph,
+        "call_openai_responses_with_files",
+        fake_call_openai_responses_with_files,
+    )
 
     with pytest.raises(SectionAnalysisError, match="TikTok section LLM failed"):
         await _section_specialist(_section_state())
@@ -158,23 +224,40 @@ async def test_section_specialist_raises_when_llm_fails(monkeypatch: pytest.Monk
 async def test_section_specialist_raises_when_llm_returns_no_usable_clips(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def fake_call_langchain_chat(**_kwargs):
+    async def fake_call_openai_responses_with_files(**_kwargs):
         return SimpleNamespace(content='{"clips": []}')
 
-    monkeypatch.setattr(analysis_graph, "call_langchain_chat", fake_call_langchain_chat)
+    monkeypatch.setattr(
+        analysis_graph,
+        "call_openai_responses_with_files",
+        fake_call_openai_responses_with_files,
+    )
 
     with pytest.raises(SectionAnalysisError, match="returned no usable clips"):
         await _section_specialist(_section_state())
 
 
 @pytest.mark.asyncio
-async def test_section_specialist_selects_directly_from_transcript(
+@pytest.mark.parametrize("provider", ["azure_openai", "openai"])
+async def test_section_specialist_sends_transcript_as_file_input(
+    provider: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def fake_call_langchain_chat(**kwargs):
-        payload = kwargs["payload"]
-        assert "candidate_moments" not in payload
-        assert payload["transcript"]["segments"][0]["text"].startswith("AI strategy")
+    async def fake_call_openai_responses_with_files(**kwargs):
+        assert kwargs["provider"] == provider
+        transcript_file = kwargs["file_inputs"][0]
+        if provider == "azure_openai":
+            assert transcript_file.filename == "transcript.pdf"
+            assert transcript_file.content_type == "application/pdf"
+            assert "AI strategy needs clear product outcomes" in _pdf_text(transcript_file.data)
+        else:
+            assert transcript_file.filename == "transcript.json"
+            assert transcript_file.content_type == "application/json"
+            assert b"AI strategy needs clear product outcomes" in transcript_file.data
+        assert "AI strategy needs clear product outcomes" not in kwargs["user_text"]
+        assert transcript_file.description.startswith("Exact transcript timeline")
+        assert kwargs["text_format"]["name"] == "tiktok_section_output"
+        assert kwargs["text_format"]["schema"]["properties"]["clips"]["maxItems"] == 1
         return SimpleNamespace(
             content="""
             {
@@ -182,32 +265,139 @@ async def test_section_specialist_selects_directly_from_transcript(
                 {
                   "start_seconds": 0,
                   "end_seconds": 40,
-                  "reasoning": "Strong direct transcript selection.",
+                  "reasoning": "Strong file-input transcript selection.",
                   "platform_metadata": {
-	                    "tiktok": {
-	                      "title": "Practical AI Strategy",
-	                      "caption": "A grounded AI strategy moment.",
-	                      "hashtags": ["#AI"]
-	                    }
-	                  }
+                    "tiktok": {
+                      "title": "Practical AI Strategy",
+                      "caption": "A grounded AI strategy moment.",
+                      "hashtags": ["#AI"]
+                    }
+                  }
                 }
               ]
             }
             """
         )
 
-    monkeypatch.setattr(analysis_graph, "call_langchain_chat", fake_call_langchain_chat)
+    monkeypatch.setattr(
+        analysis_graph,
+        "call_openai_responses_with_files",
+        fake_call_openai_responses_with_files,
+    )
 
-    result = await _section_specialist(_section_state())
+    state = _section_state()
+    state["request"] = AnalysisRequest(
+        ai_provider=provider,
+        sections={
+            "tiktok": {"enabled": True, "target_count": 1},
+            "instagram_reels": {"enabled": False, "target_count": 3},
+            "youtube_shorts": {"enabled": False, "target_count": 3},
+            "linkedin": {"enabled": False, "target_count": 3},
+            "highlights": {"enabled": False, "target_count": 3},
+        },
+    )
+
+    result = await _section_specialist(state)
 
     section_result = result["section_results"][0]
-    assert section_result.source == "llm_transcript"
-    draft = section_result.drafts[0]
-    assert draft.target_platform == "tiktok"
-    assert draft.start_seconds == 0
-    assert draft.end_seconds == 40
-    assert "AI strategy" in draft.excerpt
-    assert draft.metadata_by_platform["tiktok"].title == "Practical AI Strategy"
+    assert section_result.source == "llm_file_inputs"
+    assert section_result.drafts[0].start_seconds == 0
+    assert "AI strategy" in section_result.drafts[0].excerpt
+
+
+@pytest.mark.asyncio
+async def test_section_specialist_retries_when_valid_outputs_are_below_target(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[dict] = []
+
+    async def fake_call_openai_responses_with_files(**kwargs):
+        calls.append(kwargs)
+        if len(calls) == 1:
+            return SimpleNamespace(
+                content="""
+                {
+                  "clips": [
+                    {
+                      "start_seconds": 0,
+                      "end_seconds": 30,
+                      "reasoning": "First usable TikTok clip.",
+                      "platform_metadata": {
+                        "tiktok": {
+                          "title": "Practical AI Strategy",
+                          "caption": "A grounded AI strategy moment.",
+                          "hashtags": ["#AI"]
+                        }
+                      }
+                    }
+                  ]
+                }
+                """
+            )
+        return SimpleNamespace(
+            content="""
+            {
+              "clips": [
+                {
+                  "start_seconds": 30,
+                  "end_seconds": 60,
+                  "reasoning": "Second usable TikTok clip.",
+                  "platform_metadata": {
+                    "tiktok": {
+                      "title": "Governance To Value",
+                      "caption": "A clear governance takeaway.",
+                      "hashtags": ["#AI"]
+                    }
+                  }
+                },
+                {
+                  "start_seconds": 60,
+                  "end_seconds": 90,
+                  "reasoning": "Third usable TikTok clip.",
+                  "platform_metadata": {
+                    "tiktok": {
+                      "title": "Sharper Platform Decisions",
+                      "caption": "A platform decision takeaway.",
+                      "hashtags": ["#AI"]
+                    }
+                  }
+                }
+              ]
+            }
+            """
+        )
+
+    monkeypatch.setattr(
+        analysis_graph,
+        "call_openai_responses_with_files",
+        fake_call_openai_responses_with_files,
+    )
+
+    state = _section_state()
+    state["request"] = AnalysisRequest(
+        ai_provider="azure_openai",
+        sections={
+            "tiktok": {"enabled": True, "target_count": 3},
+            "instagram_reels": {"enabled": False, "target_count": 3},
+            "youtube_shorts": {"enabled": False, "target_count": 3},
+            "linkedin": {"enabled": False, "target_count": 3},
+            "highlights": {"enabled": False, "target_count": 3},
+        },
+    )
+    state["section_job"] = SectionJob(spec=SECTION_SPECS["tiktok"], target_count=3)
+
+    result = await _section_specialist(state)
+
+    section_result = result["section_results"][0]
+    assert len(calls) == 2
+    assert calls[0]["text_format"]["schema"]["properties"]["clips"]["maxItems"] == 3
+    assert calls[1]["text_format"]["schema"]["properties"]["clips"]["maxItems"] == 2
+    assert "Return exactly 2 additional clips" in calls[1]["user_text"]
+    assert "Already accepted windows to avoid:" in calls[1]["user_text"]
+    assert "start_seconds=0" in calls[1]["user_text"]
+    assert "input_json:" not in calls[1]["user_text"]
+    assert len(section_result.drafts) == 3
+    assert [draft.start_seconds for draft in section_result.drafts] == [0, 30, 60]
 
 
 def _section_state():
@@ -248,3 +438,8 @@ def _section_state():
         "section_job": SectionJob(spec=SECTION_SPECS["tiktok"], target_count=1),
         "section_results": [],
     }
+
+
+def _pdf_text(data: bytes) -> str:
+    reader = PdfReader(BytesIO(data))
+    return "\n".join(page.extract_text() or "" for page in reader.pages)
