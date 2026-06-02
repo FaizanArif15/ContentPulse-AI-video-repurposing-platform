@@ -109,9 +109,11 @@ Langfuse traces for analysis include generation records named `llm_section_analy
 ```bash
 cd frontend
 npm install
-npm run dev
-VITE_PROXY_TARGET=http://localhost:8101 npm run dev
+npm run dev -- --port 6173
+VITE_PROXY_TARGET=http://localhost:8101 npm run dev -- --port 6173
 ```
+
+Open the app at `http://localhost:6173`. This is the configured Vite port for local and Docker runs.
 
 The UI includes login/logout, episode intake, context setup, media/transcript uploads, output section controls, grouped output results, detail review, approval actions, render controls, and export generation.
 

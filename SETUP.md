@@ -123,6 +123,9 @@ Services:
 - Local Langfuse dashboard: `http://localhost:3005`
 - Postgres from host machine: `localhost:55433`
 
+Use `http://localhost:6173` in your browser. In the current setup, the frontend container,
+host port, and Vite logs all use `6173`.
+
 Database table details are documented in [DATABASE_TABLES.md](DATABASE_TABLES.md).
 
 The backend container automatically runs:
@@ -277,9 +280,9 @@ docker compose up -d postgres
 Then use:
 
 ```text
-Backend: http://localhost:8100
-API docs: http://localhost:8100/docs
-Health: http://localhost:8100/api/health
+Backend: http://localhost:8101
+API docs: http://localhost:8101/docs
+Health: http://localhost:8101/api/health
 ```
 
 ## 7. Local Frontend Development
@@ -287,12 +290,17 @@ Health: http://localhost:8100/api/health
 ```bash
 cd frontend
 npm install
-npm run dev
-VITE_PROXY_TARGET=http://localhost:8101 npm run dev
+npm run dev -- --port 6173
+VITE_PROXY_TARGET=http://localhost:8101 npm run dev -- --port 6173
 ```
 
-When running the frontend locally outside Docker, the Vite dev server proxies `/api` to `http://localhost:8100`.
-Inside Docker, Compose sets `VITE_PROXY_TARGET=http://backend:8000` so the frontend container can reach the backend container.
+Open the app at `http://localhost:6173`. This is the configured Vite port for local and
+Docker runs.
+When running the frontend locally outside Docker, the Vite dev server proxies `/api` to
+`http://localhost:8100` by default; use `VITE_PROXY_TARGET=http://localhost:8101` when your
+local backend is running on `8101`. Inside Docker, Compose sets
+`VITE_PROXY_TARGET=http://backend:8000` so the frontend container can reach the backend
+container.
 
 Build check:
 
@@ -331,9 +339,11 @@ If ports are already in use, stop the conflicting service or edit `docker-compos
 
 ```text
 8100:8000
-6173:5173
+6173:6173
 55433:5432
 ```
+
+The browser-facing frontend port and the frontend container's Vite port are both `6173`.
 
 If the backend cannot read `.env`, confirm the file exists in the project root:
 
