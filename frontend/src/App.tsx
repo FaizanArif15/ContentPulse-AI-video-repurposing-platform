@@ -87,6 +87,14 @@ const statusFilterOptions = [
   { value: "rejected", label: "Rejected" }
 ];
 
+const stubbedDashboardStats = [
+  { key: "tiktok", label: "TikTok", value: 48 },
+  { key: "instagram_reels", label: "Reels", value: 36 },
+  { key: "youtube_shorts", label: "YouTube Shorts", value: 52 },
+  { key: "linkedin", label: "LinkedIn", value: 24 },
+  { key: "highlights", label: "Highlights", value: 17 }
+];
+
 const DEFAULT_AI_PROVIDER: AnalysisPayload["ai_provider"] = "azure_openai";
 const DOCUMENT_ACCEPT = ".pdf,.docx,.txt,.md,.csv,.vtt,.srt";
 const TRANSCRIPT_ACCEPT = ".txt,.md,.vtt,.srt,.csv,.pdf,.docx,.mp3,.mp4,.mpeg,.mpga,.m4a,.wav,.webm,audio/*,video/mp4,video/webm";
@@ -1263,6 +1271,33 @@ export default function App() {
             </button>
           </div>
         </header>
+
+        <section className="dashboard-overview" aria-label="Dashboard overview">
+          <div className="dashboard-overview-head">
+            <div>
+              <span className="section-kicker">
+                <Activity size={14} />
+                Dashboard
+              </span>
+              <h2>All episode stats</h2>
+            </div>
+            <small>{episodes.length} episodes created</small>
+          </div>
+          <div className="dashboard-stat-grid">
+            {stubbedDashboardStats.map((stat) => (
+              <article className="dashboard-stat-card" key={stat.key}>
+                <div className="dashboard-stat-title">
+                  <span className="dashboard-stat-icon">
+                    <Layers3 size={15} />
+                  </span>
+                  <span>{stat.label}</span>
+                </div>
+                <strong>{stat.value}</strong>
+                <small>Total outputs</small>
+              </article>
+            ))}
+          </div>
+        </section>
 
         <section className="metrics-strip" aria-label="Output metrics">
           <div>
