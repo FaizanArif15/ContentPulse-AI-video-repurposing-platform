@@ -1017,7 +1017,6 @@ export default function App() {
             </div>
             <div>
               <strong>AURORA PRISM</strong>
-              <span>Operations Console</span>
             </div>
           </div>
           <div className="status-line">Checking session</div>
@@ -1036,7 +1035,6 @@ export default function App() {
             </div>
             <div>
               <strong>AURORA PRISM</strong>
-              <span>Operations Console</span>
             </div>
           </div>
 
@@ -1146,7 +1144,6 @@ export default function App() {
               </div>
               <div>
                 <strong>AURORA PRISM</strong>
-                <span>Operations Console</span>
               </div>
             </div>
           )}
