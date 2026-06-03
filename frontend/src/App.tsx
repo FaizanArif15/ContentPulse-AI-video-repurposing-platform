@@ -11,6 +11,7 @@ import {
   Filter,
   KeyRound,
   Layers3,
+  Loader2,
   LockKeyhole,
   LogOut,
   Mic2,
@@ -403,6 +404,14 @@ export default function App() {
   useEffect(() => {
     setRenderError("");
   }, [selectedClip?.id]);
+
+  // Poll episode list while media refinement is running so the badge and
+  // button label update automatically when it finishes.
+  useEffect(() => {
+    if (selectedEpisode?.media_analysis_status !== "running") return;
+    const timer = setInterval(() => loadEpisodes(), 3000);
+    return () => clearInterval(timer);
+  }, [selectedEpisode?.media_analysis_status]);
   const approvedCount = clips.filter((clip) => clip.status === "approved").length;
   const rejectedCount = clips.filter((clip) => clip.status === "rejected").length;
   const groupedOutputs = outputSections
@@ -1555,6 +1564,16 @@ export default function App() {
               <div className="panel-title">
                 <Filter size={18} />
                 <h2>Outputs</h2>
+                {selectedEpisode?.media_analysis_status === "running" && (
+                  <span className="media-analysis-badge running" title="Snapping clip boundaries to silence and scene edges">
+                    Refining boundaries…
+                  </span>
+                )}
+                {selectedEpisode?.media_analysis_status === "completed" && (
+                  <span className="media-analysis-badge completed" title="Clip boundaries refined using silence and scene detection">
+                    Boundaries refined
+                  </span>
+                )}
               </div>
               <div className="filters">
                 <ThemedDropdown
@@ -1672,8 +1691,19 @@ export default function App() {
                     onClick={() => renderClip(selectedClip)}
                     disabled={Boolean(busy) || !hasMediaAsset || renderTypes.length === 0}
                   >
-                    <Play size={16} />
-                    Render
+                    {busy === "Render" ? (
+                      <>
+                        <Loader2 size={16} className="spin" />
+                        {selectedEpisode?.media_analysis_status === "running"
+                          ? "Refining boundaries…"
+                          : "Rendering…"}
+                      </>
+                    ) : (
+                      <>
+                        <Play size={16} />
+                        Render
+                      </>
+                    )}
                   </button>
                 </div>
 
@@ -1686,9 +1716,34 @@ export default function App() {
                 <div className="render-list">
                   {selectedClip.rendered_clips.filter(showRenderedClip).map((rendered) =>
                     rendered.status === "completed" ? (
-                      <a key={rendered.id} href={api.downloadRenderUrl(rendered.id)} target="_blank" rel="noreferrer">
-                        {renderTypeLabel(rendered.render_type)} · {rendered.status}
-                      </a>
+                      <div key={rendered.id} className="render-item completed">
+                        <div className="render-item-label">
+                          <span>{renderTypeLabel(rendered.render_type)}</span>
+                          <a
+                            href={api.downloadRenderUrl(rendered.id)}
+                            download={rendered.filename ?? true}
+                            className="render-download-link"
+                            title="Download"
+                          >
+                            <Download size={14} />
+                          </a>
+                        </div>
+                        {rendered.render_type === "video" ? (
+                          <video
+                            className="render-preview"
+                            controls
+                            preload="metadata"
+                            src={api.streamRenderUrl(rendered.id)}
+                          />
+                        ) : (
+                          <audio
+                            className="render-preview"
+                            controls
+                            preload="metadata"
+                            src={api.streamRenderUrl(rendered.id)}
+                          />
+                        )}
+                      </div>
                     ) : (
                       <div key={rendered.id} className={`render-item ${rendered.status}`}>
                         <span>{renderTypeLabel(rendered.render_type)} · {rendered.status}</span>

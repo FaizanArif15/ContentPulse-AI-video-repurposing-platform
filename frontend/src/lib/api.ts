@@ -168,6 +168,7 @@ export const api = {
     ),
   downloadExportUrl: (exportId: string) => `${API_BASE}${withAuthQuery(`/exports/${exportId}/download`)}`,
   downloadRenderUrl: (renderId: string) => `${API_BASE}${withAuthQuery(`/renders/${renderId}/download`)}`,
+  streamRenderUrl: (renderId: string) => `${API_BASE}${withAuthQuery(`/renders/${renderId}/stream`)}`,
   analysisEventsUrl: (episodeId: string, since?: string) => {
     const path = since
       ? `/episodes/${episodeId}/analysis-events?since=${encodeURIComponent(since)}`

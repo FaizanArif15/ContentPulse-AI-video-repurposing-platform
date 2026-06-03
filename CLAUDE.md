@@ -1,0 +1,164 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project Overview
+
+**AURORA PRISM** — a podcast content repurposing tool. Users upload podcast video/audio/transcripts, an LLM pipeline selects clips for multiple platforms (TikTok, Instagram Reels, YouTube Shorts, LinkedIn, Highlights), and FFmpeg renders the approved clips. A ZIP export bundles the finished package.
+
+## Development Commands
+
+### Docker (recommended — all services in one command)
+
+```bash
+docker compose up --build
+# Frontend: http://localhost:6173
+# Backend API docs: http://localhost:8100/docs
+# Postgres: localhost:55433
+
+# With Langfuse observability dashboard:
+docker compose --profile langfuse up --build
+# Langfuse: http://localhost:3005
+```
+
+### Local Backend (Postgres still via Docker)
+
+```bash
+docker compose up -d postgres
+
+cd backend
+uv sync                                        # install deps into .venv
+source .venv/bin/activate
+alembic upgrade head                           # run migrations
+uvicorn app.main:app --host 0.0.0.0 --port 8101 --reload
+```
+
+### Local Frontend
+
+```bash
+cd frontend
+npm install
+npm run dev -- --port 6173
+# Point to a different backend:
+VITE_PROXY_TARGET=http://localhost:8101 npm run dev -- --port 6173
+```
+
+### Tests
+
+```bash
+# Backend (from backend/ dir or via Docker)
+uv run pytest                        # all tests
+uv run pytest tests/test_auth.py     # single test file
+docker compose exec backend pytest   # inside running container
+
+# Frontend
+cd frontend && npm test
+```
+
+### Lint / Type-check
+
+```bash
+# Backend — Ruff (line length 100)
+uv run ruff check .
+uv run ruff format .
+
+# Frontend — TypeScript (errors surface during build)
+npm run build
+```
+
+### Database Migrations
+
+```bash
+cd backend
+alembic revision --autogenerate -m "description"   # generate migration
+alembic upgrade head                                # apply
+alembic downgrade -1                               # roll back one
+```
+
+### Seed Demo Data
+
+```bash
+cd backend
+python scripts/seed_demo.py   # seeds a Dr. Seth demo episode
+```
+
+## Architecture
+
+### Backend (`backend/app/`)
+
+| Layer | Path | Role |
+|---|---|---|
+| Entry | `main.py` | FastAPI app, CORS, lifespan startup (DB init, bootstrap admin) |
+| Routes | `api/routes.py` | ~30 endpoints: auth, episodes, assets, analysis, clips, rendering, exports |
+| Services | `services/` | Business logic — one file per concern |
+| Models | `models/entities.py` | 9 SQLAlchemy 2.0 ORM tables |
+| Schemas | `schemas/api.py` | Pydantic v2 request/response models |
+| DB | `db/session.py` | `AsyncSession` dependency injected into routes |
+| Config | `core/config.py` | Pydantic `Settings` from env vars |
+
+**Key service files:**
+
+- `analysis.py` — orchestrates the full analysis pipeline (calls `analysis_graph.py`)
+- `analysis_graph.py` — LangGraph workflow; one agent node per enabled platform section
+- `analysis_events.py` — Server-Sent Events stream for real-time analysis progress
+- `llm.py` — LLM provider abstraction (Azure OpenAI or OpenAI, selected by `AI_PROVIDER` env)
+- `rendering.py` — FFmpeg subprocess calls for clip extraction
+- `exports.py` — ZIP bundle generation (clips, transcripts, metadata, PDF/DOCX manifests)
+- `observability.py` — Langfuse span wrappers
+
+### Frontend (`frontend/src/`)
+
+- **`App.tsx`** (~1900 lines) — single monolithic React component. Manages auth state (localStorage), episode list, clip board, upload flow, SSE-based analysis progress, render controls, and export trigger.
+- **`lib/api.ts`** — typed fetch wrappers for every backend endpoint.
+- **`types.ts`** — TypeScript interfaces mirroring backend Pydantic schemas.
+- Vite proxy: all `/api` requests → backend (port 8100 in Docker, `VITE_PROXY_TARGET` locally).
+
+### Database (9 tables)
+
+`users` → `episodes` (owner FK) → `episode_contexts`, `assets`, `transcript_segments`, `clip_candidates` → `clip_metadata`, `rendered_clips`, `export_packs`
+
+All tables have `created_at` / `updated_at`. User ownership enforced at the `episodes` level; downstream queries filter through episode ownership.
+
+### Analysis Pipeline Flow
+
+1. User configures sections and calls `POST /api/episodes/{id}/analyze`
+2. LangGraph workflow runs one LLM agent per enabled section in parallel
+3. Each agent receives transcript segments + episode context + uploaded documents
+4. Agents emit `ClipCandidate` rows with `start_seconds`/`end_seconds` and reasoning; `ClipMetadata` rows with titles/captions/hashtags
+5. Progress streamed via SSE at `GET /api/episodes/{id}/analysis-events`
+
+### Rendering & Export Flow
+
+1. User approves clips, selects render type (video/audio), calls `POST /api/clips/{id}/render`
+2. Backend runs FFmpeg to extract the segment from the source asset; stores `RenderedClip`
+3. `POST /api/episodes/{id}/export` generates a ZIP with all approved clips, Markdown/CSV/PDF manifests
+
+## Configuration (`.env`)
+
+Copy `.env.example` to `.env`. Key variables:
+
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` | Async Postgres URL (`postgresql+asyncpg://...`) |
+| `AI_PROVIDER` | `azure_openai` (default) or `openai` |
+| `AZURE_OPENAI_*` | Azure endpoint, key, deployment names |
+| `OPENAI_API_KEY` | Used when `AI_PROVIDER=openai` |
+| `AUTH_USERNAME` / `AUTH_PASSWORD` | Bootstrap admin credentials |
+| `AUTH_SESSION_SECRET` | JWT signing key |
+| `LANGFUSE_*` | Observability — public/secret key + host |
+| `STORAGE_ROOT` | File upload directory (default `./storage`) |
+
+## Ports
+
+| Service | Docker | Local dev |
+|---|---|---|
+| Frontend (Vite) | 6173 | 6173 |
+| Backend (Uvicorn) | 8100 | 8101 |
+| PostgreSQL | 55433 | 55433 |
+| Langfuse | 3005 | — |
+
+## Testing Notes
+
+- Backend uses `pytest-asyncio` with `asyncio_mode = auto` — all async tests work without decoration.
+- Test files live in `backend/tests/`; covers auth, LLM service, transcript parsing, rendering, observability, and analysis flows.
+- Frontend test runner is Vitest with jsdom (`frontend/src/test/setup.ts`).
