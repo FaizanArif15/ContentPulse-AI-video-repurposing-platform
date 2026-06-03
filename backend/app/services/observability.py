@@ -16,6 +16,9 @@ class NoopObservation:
         return None
 
 
+LANGFUSE_LLM_OBSERVATION_TYPE = "generation"
+
+
 def langfuse_status(settings: Settings | None = None) -> dict[str, Any]:
     settings = settings or get_settings()
     logger.debug(
@@ -32,6 +35,7 @@ def langfuse_status(settings: Settings | None = None) -> dict[str, Any]:
         "release": settings.langfuse_release,
         "capture_llm_io": settings.langfuse_capture_llm_io,
         "max_llm_io_chars": settings.langfuse_max_llm_io_chars,
+        "captured_observation_types": [LANGFUSE_LLM_OBSERVATION_TYPE],
     }
 
 
@@ -52,6 +56,15 @@ def observation(
     status_message: str | None = None,
 ) -> Iterator[Any]:
     settings = get_settings()
+    if as_type != LANGFUSE_LLM_OBSERVATION_TYPE:
+        logger.debug(
+            "Langfuse observation skipped name={} type={} reason=non_llm_observation",
+            name,
+            as_type,
+        )
+        yield NoopObservation()
+        return
+
     if not settings.langfuse_enabled or not settings.langfuse_configured:
         logger.debug("Langfuse observation skipped name={} reason=disabled_or_unconfigured", name)
         yield NoopObservation()
@@ -111,6 +124,13 @@ def observation(
             raise
         finally:
             logger.debug("Langfuse observation finished name={}", name)
+
+
+@contextmanager
+def llm_observation(name: str, **values: Any) -> Iterator[Any]:
+    values.pop("as_type", None)
+    with observation(name, as_type=LANGFUSE_LLM_OBSERVATION_TYPE, **values) as span:
+        yield span
 
 
 def safe_update(span: Any, **values: Any) -> None:

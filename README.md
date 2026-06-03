@@ -100,22 +100,20 @@ OPENAI_TRANSCRIPTION_MODEL=whisper-1
 
 Audio files uploaded as transcript sources are transcribed with standard OpenAI Whisper when `OPENAI_API_KEY` is set. If neither OpenAI Whisper nor an Azure transcription deployment is configured, the audio asset is still saved and transcript creation is skipped.
 
-Analysis modes:
+Analysis uses provider-backed section-specialist LLM agents. Each enabled section receives the transcript, context, supporting documents, and section settings, then selects clips directly from that material. Provider errors or unusable LLM output fail the analysis and surface through the API/event stream.
 
-- `mock`: local heuristic clip selection, no LLM call
-- `hybrid`: LLM ranks/refines shortlisted candidates, then falls back to heuristics if the provider is unavailable
-- `openai`: provider-backed LLM analysis is required
-
-Langfuse traces for `hybrid` and `openai` analysis include an enterprise generation record named `llm_clip_analysis`. When `LANGFUSE_CAPTURE_LLM_IO=true`, the trace input contains the exact system/user chat messages and prompt payload, and the output contains the raw assistant JSON, parsed JSON, normalized clips, token usage, retry metadata, model, provider, and prompt version. Set `LANGFUSE_CAPTURE_LLM_IO=false` in sensitive environments to store hashes, lengths, and summaries instead of raw transcript/prompt text.
+Langfuse traces for analysis include generation records named `llm_section_analysis`. When `LANGFUSE_CAPTURE_LLM_IO=true`, the trace input contains the exact system/user chat messages and prompt payload, and the output contains the raw assistant JSON, token usage, retry metadata, model, provider, and prompt version. Set `LANGFUSE_CAPTURE_LLM_IO=false` in sensitive environments to store hashes, lengths, and summaries instead of raw transcript/prompt text.
 
 ## Frontend
 
 ```bash
 cd frontend
 npm install
-npm run dev
-VITE_PROXY_TARGET=http://localhost:8101 npm run dev
+npm run dev -- --port 6173
+VITE_PROXY_TARGET=http://localhost:8101 npm run dev -- --port 6173
 ```
+
+Open the app at `http://localhost:6173`. This is the configured Vite port for local and Docker runs.
 
 The UI includes login/logout, episode intake, context setup, media/transcript uploads, output section controls, grouped output results, detail review, approval actions, render controls, and export generation.
 
@@ -123,7 +121,7 @@ The UI includes login/logout, episode intake, context setup, media/transcript up
 
 - Shorts: default 30-90 seconds for TikTok, YouTube Shorts, Instagram/Reels, and LinkedIn short posts.
 - Highlights: default 3-6 minutes for deeper expert insight or story-based excerpts.
-- Optional instructions can override target duration, clip count, platforms, and topic/style direction.
+- Optional instructions can guide topic/style direction; each section has its own duration and output count controls.
 
 ## Demo Assets
 

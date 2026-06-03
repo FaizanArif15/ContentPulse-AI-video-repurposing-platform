@@ -1,28 +1,28 @@
 export type Episode = {
   id: string;
   title: string;
-  guest_name?: string | null;
-  guest_role?: string | null;
-  guest_company?: string | null;
   recording_date?: string | null;
   status: string;
+  context?: EpisodeContext | null;
   clip_count: number;
   asset_count: number;
   media_asset_count: number;
   transcript_segment_count: number;
 };
 
+export type EpisodeContext = {
+  guest_name?: string | null;
+  guest_role?: string | null;
+  guest_company?: string | null;
+  icp?: string | null;
+  hot_topic?: string | null;
+  episode_plan?: string | null;
+};
+
 export type ClipMetadata = {
-  platform: string;
   title: string;
-  hook: string;
   caption: string;
-  soft_cta: string;
-  business_cta: string;
   hashtags: string[];
-  pinned_comment?: string | null;
-  thumbnail_concepts: Array<Record<string, string>>;
-  risk_flags: string[];
 };
 
 export type RenderedClip = {
@@ -33,11 +33,9 @@ export type RenderedClip = {
   error?: string | null;
 };
 
-export type AnalysisRun = {
-  id: string;
+export type AnalysisResult = {
   episode_id: string;
   status: string;
-  mode: string;
   summary?: string | null;
   generated_clip_count: number;
 };
@@ -76,17 +74,13 @@ export type AuthProfilePayload = {
 export type Clip = {
   id: string;
   episode_id: string;
-  clip_type: "short" | "highlight";
   target_platform: string;
-  purpose: string;
-  moment_type: string;
   status: string;
   start_seconds: number;
   end_seconds: number;
   duration_seconds: number;
   excerpt: string;
   reasoning: string;
-  rank: number;
   metadata: ClipMetadata[];
   rendered_clips: RenderedClip[];
 };
@@ -102,9 +96,6 @@ export type AnalysisSectionConfig = {
 
 export type AnalysisPayload = {
   ai_provider: "azure_openai" | "openai";
-  duration_min_seconds?: number | null;
-  duration_max_seconds?: number | null;
   custom_instructions?: string | null;
-  mode: "mock" | "hybrid" | "openai";
   sections: Record<AnalysisSectionKey, AnalysisSectionConfig>;
 };

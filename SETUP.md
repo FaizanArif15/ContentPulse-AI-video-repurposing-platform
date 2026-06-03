@@ -66,11 +66,7 @@ OPENAI_TRANSCRIPTION_MODEL=whisper-1
 
 Audio uploads use standard OpenAI Whisper transcription when `OPENAI_API_KEY` is set. If no OpenAI key or Azure transcription deployment is configured, the audio asset is saved and transcription is skipped without replacing any existing transcript.
 
-Analysis runs can use three modes from the UI/API:
-
-- `mock`: local heuristic clip selection, no LLM call
-- `hybrid`: LLM ranks/refines shortlisted candidates, then falls back to heuristics if the provider is unavailable
-- `openai`: provider-backed LLM analysis is required
+Analysis runs use provider-backed section-specialist LLM agents. Each enabled section receives the transcript, context, supporting documents, and section settings, then selects clips directly from that material. Provider errors or unusable LLM output fail the analysis and surface through the API/event stream.
 
 Local Langfuse observability is configured by default for Docker:
 
@@ -91,7 +87,7 @@ LANGFUSE_INIT_PROJECT_NAME=AURORA PRISM Local
 
 Important: `LANGFUSE_BASE_URL=http://localhost:3005` is for local Uvicorn. Docker Compose uses `LANGFUSE_DOCKER_BASE_URL=http://host.docker.internal:3005` so the backend container can reach the Langfuse dashboard published on your host. The browser dashboard URL is `http://localhost:3005`.
 
-For LLM analysis, open the `llm_clip_analysis` generation in Langfuse. With `LANGFUSE_CAPTURE_LLM_IO=true`, Input shows the exact system and user messages plus the structured prompt payload. Output shows the raw assistant JSON, parsed JSON, normalized clips, token usage, model parameters, retry count, provider, model, and prompt version. Set `LANGFUSE_CAPTURE_LLM_IO=false` if you need privacy-safe traces that keep only hashes, lengths, IDs, and summaries. `LANGFUSE_MAX_LLM_IO_CHARS` limits very large text fields before they are sent to Langfuse.
+For LLM analysis, open the `llm_section_analysis` generation in Langfuse. With `LANGFUSE_CAPTURE_LLM_IO=true`, Input shows the exact system and user messages plus the structured prompt payload. Output shows the raw assistant JSON, token usage, model parameters, provider, model, and prompt version. Set `LANGFUSE_CAPTURE_LLM_IO=false` if you need privacy-safe traces that keep only hashes, lengths, IDs, and summaries. `LANGFUSE_MAX_LLM_IO_CHARS` limits very large text fields before they are sent to Langfuse.
 
 The `LANGFUSE_INIT_*` values are used only when the local Langfuse database is empty. To rename an existing local project, create or rename it inside the Langfuse UI, or reset the Langfuse volumes before starting the profile again.
 
@@ -126,6 +122,9 @@ Services:
 - Langfuse status: `http://localhost:8100/api/observability/langfuse`
 - Local Langfuse dashboard: `http://localhost:3005`
 - Postgres from host machine: `localhost:55433`
+
+Use `http://localhost:6173` in your browser. In the current setup, the frontend container,
+host port, and Vite logs all use `6173`.
 
 Database table details are documented in [DATABASE_TABLES.md](DATABASE_TABLES.md).
 
@@ -166,7 +165,7 @@ This loads the Dr. Seth demo episode from:
 Podcast Automation Assets/
 ```
 
-The seed script uses the transcript, video, audio, content PDF, and questionnaire PDF, then creates mock output recommendations.
+The seed script uses the transcript, video, audio, content PDF, and questionnaire PDF, then runs provider-backed section analysis.
 
 ## 4. Use The App
 
@@ -178,7 +177,7 @@ The seed script uses the transcript, video, audio, content PDF, and questionnair
 6. Choose output settings:
    - Shorts: 30-90 seconds
    - Highlights: 3-6 minutes
-   - Optional custom duration, clip count, platforms, and instructions
+   - Optional per-section duration, output count, and instructions
 7. Select AI provider: Azure OpenAI or OpenAI.
 8. Click Analyze.
 9. Review section outputs in the Outputs board.
@@ -281,9 +280,9 @@ docker compose up -d postgres
 Then use:
 
 ```text
-Backend: http://localhost:8100
-API docs: http://localhost:8100/docs
-Health: http://localhost:8100/api/health
+Backend: http://localhost:8101
+API docs: http://localhost:8101/docs
+Health: http://localhost:8101/api/health
 ```
 
 ## 7. Local Frontend Development
@@ -291,12 +290,17 @@ Health: http://localhost:8100/api/health
 ```bash
 cd frontend
 npm install
-npm run dev
-VITE_PROXY_TARGET=http://localhost:8101 npm run dev
+npm run dev -- --port 6173
+VITE_PROXY_TARGET=http://localhost:8101 npm run dev -- --port 6173
 ```
 
-When running the frontend locally outside Docker, the Vite dev server proxies `/api` to `http://localhost:8100`.
-Inside Docker, Compose sets `VITE_PROXY_TARGET=http://backend:8000` so the frontend container can reach the backend container.
+Open the app at `http://localhost:6173`. This is the configured Vite port for local and
+Docker runs.
+When running the frontend locally outside Docker, the Vite dev server proxies `/api` to
+`http://localhost:8100` by default; use `VITE_PROXY_TARGET=http://localhost:8101` when your
+local backend is running on `8101`. Inside Docker, Compose sets
+`VITE_PROXY_TARGET=http://backend:8000` so the frontend container can reach the backend
+container.
 
 Build check:
 
@@ -321,7 +325,7 @@ storage/exports/
 
 These folders are ignored by git.
 
-Export packs include approved media, transcript excerpts, score reasoning, titles, hooks, captions, CTAs, thumbnail concepts, CSV, Markdown, PDF/DOCX, and a ZIP handoff package.
+Export packs include approved media, transcript excerpts, selection reasoning, titles, hooks, captions, CTAs, thumbnail concepts, CSV, Markdown, PDF/DOCX, and a ZIP handoff package.
 
 ## 9. Troubleshooting
 
@@ -335,9 +339,11 @@ If ports are already in use, stop the conflicting service or edit `docker-compos
 
 ```text
 8100:8000
-6173:5173
+6173:6173
 55433:5432
 ```
+
+The browser-facing frontend port and the frontend container's Vite port are both `6173`.
 
 If the backend cannot read `.env`, confirm the file exists in the project root:
 

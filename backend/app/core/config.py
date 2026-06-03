@@ -34,12 +34,10 @@ class Settings(BaseSettings):
             "AZURE_OPENAI_WHISPER_DEPLOYMENT",
         ),
     )
-    azure_openai_embedding_deployment: str | None = "text-embedding-3-large"
     azure_api_base: str | None = None
     azure_api_key: str | None = None
     azure_api_version: str | None = None
     azure_deployment: str | None = None
-    analysis_mode: bool = True
     langfuse_enabled: bool = False
     langfuse_public_key: str | None = None
     langfuse_secret_key: str | None = None
@@ -49,10 +47,10 @@ class Settings(BaseSettings):
     langfuse_capture_llm_io: bool = True
     langfuse_max_llm_io_chars: int = 250000
     llm_analysis_parallelism: int = 4
+    openai_responses_timeout_seconds: int = 180
     log_level: str = "INFO"
     log_to_file: bool = True
     log_file: Path | None = None
-    max_upload_mb: int = 2048
     auth_enabled: bool = True
     auth_username: str = "admin"
     auth_password: str = "aurora-admin"
@@ -76,20 +74,6 @@ class Settings(BaseSettings):
         if normalized == "openai":
             return "openai"
         return "azure_openai"
-
-    @field_validator("analysis_mode", mode="before")
-    @classmethod
-    def normalize_analysis_mode(cls, value: object) -> bool:
-        if isinstance(value, bool):
-            return value
-        if value is None:
-            return True
-        normalized = str(value).strip().lower().replace("-", "_")
-        if normalized in {"true", "1", "yes", "y", "on", "mock", "mock_mode"}:
-            return True
-        if normalized in {"false", "0", "no", "n", "off", "live", "openai", "azure_openai"}:
-            return False
-        return True
 
     @field_validator("openai_transcription_model")
     @classmethod
@@ -138,6 +122,11 @@ class Settings(BaseSettings):
     @classmethod
     def normalize_llm_analysis_parallelism(cls, value: int) -> int:
         return max(1, min(16, value))
+
+    @field_validator("openai_responses_timeout_seconds")
+    @classmethod
+    def normalize_openai_responses_timeout_seconds(cls, value: int) -> int:
+        return max(30, min(600, value))
 
     @property
     def uploads_dir(self) -> Path:

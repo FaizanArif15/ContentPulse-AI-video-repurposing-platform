@@ -5,16 +5,28 @@ import json
 from dataclasses import dataclass
 from typing import Any, Iterable
 
+import httpx
 from loguru import logger
 
 from app.core.config import Settings, get_settings
-from app.models import Episode, EpisodeContext, TranscriptSegment
+from app.models import Asset, Episode, EpisodeContext, TranscriptSegment
 from app.services.ai_clients import chat_model_name, make_chat_client
-from app.services.observability import observation, safe_update
+from app.services.llm_files import (
+    LLMFileInput,
+    azure_document_file_input,
+    azure_responses_file_inputs,
+    azure_text_file_input,
+    llm_file_manifest,
+    openai_document_file_input,
+    openai_responses_file_part,
+    openai_text_file_input,
+)
+from app.services.observability import llm_observation, safe_update
 
 
 TITLE_PROMPT_VERSION = "episode-title-json-v1"
 SECTION_PROMPT_VERSION = "section-specialist-json-v1"
+RESPONSES_FILE_INPUT_PROVIDERS = {"azure_openai", "openai"}
 
 
 @dataclass(frozen=True)
@@ -59,9 +71,8 @@ async def call_chat_completion(
         extra=metadata,
     )
 
-    with observation(
+    with llm_observation(
         name or f"llm_{operation}",
-        as_type="generation",
         input=langfuse_llm_input(settings, messages, payload),
         metadata=trace_metadata,
         model=model,
@@ -143,9 +154,8 @@ async def call_langchain_chat(
         extra=metadata,
     )
 
-    with observation(
+    with llm_observation(
         name or f"llm_{operation}",
-        as_type="generation",
         input=langfuse_llm_input(settings, messages, payload),
         metadata=trace_metadata,
         model=model_name,
@@ -180,6 +190,168 @@ async def call_langchain_chat(
             model=model_name,
             provider=selected_provider,
         )
+
+
+async def call_openai_responses_with_files(
+    *,
+    operation: str,
+    system_text: str,
+    user_text: str,
+    payload: dict[str, Any],
+    file_inputs: list[LLMFileInput],
+    provider: str = "openai",
+    settings: Settings | None = None,
+    name: str | None = None,
+    metadata: dict[str, Any] | None = None,
+    temperature: float = 0.2,
+    max_tokens: int = 1200,
+    prompt_version: str | None = None,
+    text_format: dict[str, Any] | None = None,
+) -> LLMCallResult:
+    settings = settings or get_settings()
+    selected_provider = provider or "openai"
+    if selected_provider not in RESPONSES_FILE_INPUT_PROVIDERS:
+        raise RuntimeError(f"{selected_provider} does not support Responses file input calls")
+
+    model = chat_model_name(settings, selected_provider)
+    request_url = responses_endpoint_url(settings, selected_provider)
+    headers = responses_headers(settings, selected_provider)
+    request_file_inputs = (
+        azure_responses_file_inputs(file_inputs)
+        if selected_provider == "azure_openai"
+        else file_inputs
+    )
+    model_parameters = llm_model_parameters(
+        temperature=temperature,
+        max_tokens=max_tokens,
+        text_format=text_format,
+        prompt_version=prompt_version,
+    )
+    file_manifest = llm_file_manifest(request_file_inputs)
+    trace_metadata = llm_trace_metadata(
+        settings,
+        operation=operation,
+        provider=selected_provider,
+        prompt_version=prompt_version,
+        extra={
+            **(metadata or {}),
+            "input_file_count": len(request_file_inputs),
+            "input_file_bytes": sum(file_input.byte_length for file_input in request_file_inputs),
+        },
+    )
+    request_body = {
+        "model": model,
+        "instructions": system_text,
+        "input": [
+            {
+                "role": "user",
+                "content": [
+                    *[openai_responses_file_part(file_input) for file_input in request_file_inputs],
+                    {"type": "input_text", "text": user_text},
+                ],
+            }
+        ],
+        "temperature": temperature,
+        "max_output_tokens": max_tokens,
+    }
+    if text_format is not None:
+        request_body["text"] = {"format": text_format}
+
+    with llm_observation(
+        name or f"llm_{operation}",
+        input=langfuse_responses_file_input(
+            settings,
+            system_text=system_text,
+            user_text=user_text,
+            payload=payload,
+            file_manifest=file_manifest,
+        ),
+        metadata=trace_metadata,
+        model=model,
+        model_parameters=model_parameters,
+        version=prompt_version,
+    ) as span:
+        logger.info(
+            "Calling Responses operation={} provider={} model={} input_files={}",
+            operation,
+            selected_provider,
+            model,
+            len(request_file_inputs),
+        )
+        timeout = getattr(settings, "openai_responses_timeout_seconds", 180)
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            response = await client.post(
+                request_url,
+                headers=headers,
+                json=request_body,
+            )
+        if response.status_code >= 400:
+            safe_update(
+                span,
+                metadata={
+                    **trace_metadata,
+                    "http_status_code": response.status_code,
+                    "error_body": response.text[:2000],
+                },
+            )
+            response.raise_for_status()
+
+        raw_response = response.json()
+        content = openai_responses_output_text(raw_response)
+        finish_reason = openai_responses_finish_reason(raw_response)
+        usage_details = openai_responses_usage_details(raw_response)
+        safe_update(
+            span,
+            output=langfuse_llm_raw_output(settings, content, finish_reason),
+            metadata={
+                **trace_metadata,
+                **openai_responses_metadata(raw_response),
+                "raw_response_length": len(content),
+                "raw_response_sha256": sha256_text(content),
+            },
+            usage_details=usage_details,
+        )
+        return LLMCallResult(
+            content=content,
+            raw_response=raw_response,
+            finish_reason=finish_reason,
+            usage_details=usage_details,
+            model=model,
+            provider=selected_provider,
+        )
+
+
+def responses_endpoint_url(settings: Settings, provider: str) -> str:
+    if provider == "openai":
+        if not settings.openai_api_key:
+            raise RuntimeError("OPENAI_API_KEY is required for OpenAI Responses file input calls")
+        return "https://api.openai.com/v1/responses"
+
+    endpoint = str(getattr(settings, "resolved_azure_openai_endpoint", "") or "").rstrip("/")
+    if not endpoint or not getattr(settings, "resolved_azure_openai_api_key", None):
+        raise RuntimeError(
+            "AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_API_KEY are required for Azure OpenAI "
+            "Responses file input calls"
+        )
+    if endpoint.endswith("/openai/v1/responses"):
+        return endpoint
+    if endpoint.endswith("/openai/v1"):
+        return f"{endpoint}/responses"
+    if endpoint.endswith("/openai"):
+        return f"{endpoint}/v1/responses"
+    return f"{endpoint}/openai/v1/responses"
+
+
+def responses_headers(settings: Settings, provider: str) -> dict[str, str]:
+    if provider == "openai":
+        return {
+            "Authorization": f"Bearer {settings.openai_api_key}",
+            "Content-Type": "application/json",
+        }
+    return {
+        "api-key": str(settings.resolved_azure_openai_api_key),
+        "Content-Type": "application/json",
+    }
 
 
 def make_langchain_chat_model(
@@ -227,28 +399,53 @@ async def suggest_episode_title(
     context: EpisodeContext | None,
     transcript_segments: Iterable[TranscriptSegment],
     provider: str,
+    supporting_documents: Iterable[Asset] | None = None,
 ) -> str:
     fallback = heuristic_episode_title(episode, context)
     try:
-        transcript = " ".join(segment.text for segment in transcript_segments)
+        segments = list(transcript_segments)
+        transcript = " ".join(segment.text for segment in segments)
         prompt_payload = title_prompt_payload(episode, context, transcript)
         messages = title_messages(prompt_payload)
-        result = await call_chat_completion(
-            operation="episode_title_generation",
-            name="llm_episode_title_generation",
-            provider=provider,
-            messages=messages,
-            payload=prompt_payload,
-            temperature=0.2,
-            max_tokens=120,
-            response_format={"type": "json_object"},
-            prompt_version=TITLE_PROMPT_VERSION,
-            metadata={
-                "episode_id": episode.id,
-                "episode_title": episode.title,
-                "transcript_excerpt_chars": len(prompt_payload["transcript_excerpt"]),
-            },
-        )
+        metadata = {
+            "episode_id": episode.id,
+            "episode_title": episode.title,
+            "transcript_excerpt_chars": len(prompt_payload["transcript_excerpt"]),
+        }
+        if provider in RESPONSES_FILE_INPUT_PROVIDERS:
+            file_inputs = title_file_inputs(
+                segments,
+                list(supporting_documents or []),
+                provider=provider,
+            )
+            result = await call_openai_responses_with_files(
+                operation="episode_title_generation",
+                name="llm_episode_title_generation",
+                settings=get_settings(),
+                provider=provider,
+                system_text=title_file_system_prompt(),
+                user_text=title_file_user_prompt(prompt_payload, llm_file_manifest(file_inputs)),
+                payload=prompt_payload,
+                file_inputs=file_inputs,
+                temperature=0.2,
+                max_tokens=120,
+                prompt_version=TITLE_PROMPT_VERSION,
+                text_format=title_response_text_format(),
+                metadata={**metadata, "input_file_count": len(file_inputs)},
+            )
+        else:
+            result = await call_chat_completion(
+                operation="episode_title_generation",
+                name="llm_episode_title_generation",
+                provider=provider,
+                messages=messages,
+                payload=prompt_payload,
+                temperature=0.2,
+                max_tokens=120,
+                response_format={"type": "json_object"},
+                prompt_version=TITLE_PROMPT_VERSION,
+                metadata=metadata,
+            )
         parsed = json.loads(result.content or "{}")
         title = clean_title(parsed.get("title"))
         if title:
@@ -276,10 +473,126 @@ def title_messages(prompt_payload: dict[str, Any]) -> list[dict[str, str]]:
             "content": (
                 "Suggest one specific title under 90 characters from this context. "
                 "Avoid clickbait and avoid generic words like Untitled.\n"
-                f"{json.dumps(prompt_payload, ensure_ascii=True)}"
+                f"{title_prompt_context(prompt_payload)}"
             ),
         },
     ]
+
+
+def title_file_system_prompt() -> str:
+    return (
+        "Create concise, professional podcast episode titles. "
+        "Read the attached transcript and supporting documents. "
+        "Supporting documents may contain interviewer information, guest notes, podcast questions, "
+        "scripts, episode plans, brand references, and other background context. "
+        "Return valid JSON only with a title field."
+    )
+
+
+def title_file_user_prompt(
+    prompt_payload: dict[str, Any],
+    file_manifest: list[dict[str, Any]],
+) -> str:
+    return (
+        "Suggest one specific title under 90 characters from the attached transcript and context. "
+        "Use supporting documents only to understand guest, interviewer, questions, script, plan, "
+        "or brand context. Avoid clickbait and avoid generic words like Untitled.\n"
+        f"{title_prompt_context(prompt_payload, file_manifest=file_manifest)}"
+    )
+
+
+def title_prompt_context(
+    prompt_payload: dict[str, Any],
+    *,
+    file_manifest: list[dict[str, Any]] | None = None,
+) -> str:
+    episode = prompt_payload.get("episode") if isinstance(prompt_payload.get("episode"), dict) else {}
+    context = prompt_payload.get("context") if isinstance(prompt_payload.get("context"), dict) else {}
+    transcript_excerpt = str(prompt_payload.get("transcript_excerpt") or "")
+    lines = [
+        "Episode context:",
+        f"- current title: {episode.get('current_title')}",
+    ]
+    for key, value in context.items():
+        if value:
+            lines.append(f"- {key}: {value}")
+    if file_manifest is None:
+        lines.append(f"- transcript excerpt: {transcript_excerpt}")
+    else:
+        lines.extend(
+            [
+                "Transcript source:",
+                f"- attached transcript excerpt chars: {len(transcript_excerpt)}",
+                *attached_file_prompt_lines(file_manifest),
+            ]
+        )
+    return "\n".join(lines)
+
+
+def title_file_inputs(
+    transcript_segments: list[TranscriptSegment],
+    supporting_documents: list[Asset],
+    *,
+    provider: str = "openai",
+) -> list[LLMFileInput]:
+    transcript_payload = {
+        "segment_count": len(transcript_segments),
+        "duration_seconds": (
+            round(transcript_segments[-1].end_seconds, 3) if transcript_segments else 0
+        ),
+        "segments": [
+            {
+                "index": index,
+                "start_seconds": round(segment.start_seconds, 3),
+                "end_seconds": round(segment.end_seconds, 3),
+                "text": segment.text,
+            }
+            for index, segment in enumerate(transcript_segments, start=1)
+        ],
+    }
+    transcript_text = json.dumps(transcript_payload, ensure_ascii=True, indent=2)
+    if provider == "azure_openai":
+        files = [
+            azure_text_file_input(
+                filename="transcript.pdf",
+                text=transcript_text,
+                description="Exact transcript timeline for episode title generation.",
+            )
+        ]
+    else:
+        files = [
+            openai_text_file_input(
+                filename="transcript.json",
+                text=transcript_text,
+                content_type="application/json",
+                description="Exact transcript timeline for episode title generation.",
+            )
+        ]
+    for document in supporting_documents:
+        file_input = (
+            azure_document_file_input(document)
+            if provider == "azure_openai"
+            else openai_document_file_input(document)
+        )
+        if file_input is not None:
+            files.append(file_input)
+    return files
+
+
+def title_response_text_format() -> dict[str, Any]:
+    return {
+        "type": "json_schema",
+        "name": "episode_title_output",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string"},
+            },
+            "required": ["title"],
+            "additionalProperties": False,
+        },
+    }
 
 
 def title_prompt_payload(
@@ -290,97 +603,256 @@ def title_prompt_payload(
     return {
         "episode": {
             "current_title": episode.title,
-            "guest_name": episode.guest_name,
-            "guest_role": episode.guest_role,
-            "guest_company": episode.guest_company,
         },
         "context": context_summary(context),
         "transcript_excerpt": transcript[:1800],
     }
 
 
-def section_system_prompt(*, purpose: str, focus: str) -> str:
+def section_system_prompt(*, section_label: str, focus: str, uses_file_inputs: bool = False) -> str:
+    input_mode = (
+        "Read the attached transcript and supporting document files. "
+        "The transcript file is authoritative for timestamps and spoken text. "
+        "Supporting documents may contain interviewer information, guest notes, podcast questions, "
+        "scripts, episode plans, brand references, and other background context. "
+        if uses_file_inputs
+        else (
+            "Review the provided transcript segments directly and independently choose the best "
+            "moments "
+        )
+    )
     return (
         "You are AURORA PRISM, a specialist B2B podcast editor. "
-        f"You only select outputs for {purpose}. "
+        f"You only select outputs for {section_label}. "
         f"Optimize for {focus}. "
-        "Use supporting documents only as background context. "
-        "Selected timestamps must stay inside the provided candidate moments and must be grounded "
-        "in transcript text. "
+        f"{input_mode}"
+        "Use supporting documents only as background context, never as the source for clip "
+        "timestamps. "
+        "Selected timestamps must stay inside the transcript and must be grounded in the "
+        "transcript text. "
         "Return valid JSON only."
     )
 
 
-def section_user_prompt(payload: dict[str, Any]) -> str:
+def section_user_prompt(
+    payload: dict[str, Any],
+    *,
+    file_manifest: list[dict[str, Any]] | None = None,
+    required_clip_count: int | None = None,
+    accepted_windows: list[dict[str, float]] | None = None,
+) -> str:
     target_platform = payload["section"]["target_platform"]
-    schema = {
-        "clips": [
-            {
-                "source_candidate_id": "candidate id from candidate_moments",
-                "clip_type": payload["section"]["clip_type"],
-                "moment_type": (
-                    "hot_take|expert_insight|future_prediction|business_value|"
-                    "practical_advice|story"
-                ),
-                "start_seconds": 123.0,
-                "end_seconds": 183.0,
-                "excerpt": "Transcript-grounded excerpt.",
-                "reasoning": "Why this section should use the moment.",
-                "platform_metadata": {
-                    target_platform: {
-                        "title": "Section-native title under 95 characters",
-                        "hook": "Opening hook or overlay angle",
-                        "caption": "Platform-ready caption",
-                        "soft_cta": "Low-pressure viewer CTA",
-                        "business_cta": "Business CTA for TKXEL when appropriate",
-                        "hashtags": ["#BetterTech", "#AI"],
-                        "pinned_comment": "Question that invites replies",
-                        "thumbnail_concepts": [
-                            {
-                                "headline": "Short thumbnail headline",
-                                "supporting_text": "Optional supporting text",
-                                "layout": "Visual layout direction",
-                                "tone": "Tone words",
-                                "risk": "Claims/safety note",
-                            }
-                        ],
-                        "risk_flags": [],
-                    }
-                },
-            }
-        ],
-        "summary": "Brief selection rationale for this section.",
-    }
+    duration_min_seconds = payload["section"]["duration_min_seconds"]
+    duration_max_seconds = payload["section"]["duration_max_seconds"]
+    requested_count = required_clip_count or int(payload["section"]["target_count"])
+    source_rule = (
+        "- Read the attached transcript file for transcript.segments and exact timestamps.\n"
+        "- Read attached supporting documents only for background context such as interviewer "
+        "info, "
+        "podcast questions, scripts, plans, guest notes, and brand references.\n"
+        if file_manifest is not None
+        else (
+            "- Select directly from transcript.segments; do not rely on pre-selected candidate "
+            "clips.\n"
+        )
+    )
+    count_rule = (
+        f"- Return exactly {requested_count} additional clips in clips.\n"
+        "- Do not overlap the already accepted windows listed below or repeat accepted ideas.\n"
+        if accepted_windows
+        else "- Return exactly section.target_count clips whenever the transcript has enough valid "
+        "distinct moments.\n"
+    )
     return (
         "Choose the best outputs for this exact section.\n"
         "Rules:\n"
-        "- Return JSON matching output_schema.\n"
-        "- Select only from candidate_moments by source_candidate_id.\n"
-        "- Return no more than section.target_count clips.\n"
-        "- Keep timestamps inside the selected candidate's start/end seconds.\n"
-        "- Keep duration inside section.duration_min_seconds and section.duration_max_seconds.\n"
+        "- Return JSON with clips and summary fields.\n"
+        "- Each clip must include start_seconds, end_seconds, excerpt, reasoning, and "
+        f"platform_metadata for {target_platform} with title, caption, and hashtags.\n"
+        f"{source_rule}"
+        f"{count_rule}"
+        "- If fewer valid distinct moments exist, return every remaining valid clip and explain "
+        "the shortage in summary.\n"
+        "- Use start_seconds and end_seconds from the transcript timeline.\n"
+        f"- Choose any natural clip duration between {duration_min_seconds} and "
+        f"{duration_max_seconds} seconds inclusive; do not target an exact duration.\n"
         "- Include platform_metadata only for section.target_platform.\n"
         "- Avoid unsupported claims and do not invent transcript facts.\n"
-        f"output_schema:\n{json.dumps(schema, ensure_ascii=True)}\n\n"
-        f"input_json:\n{json.dumps(payload, ensure_ascii=True)}"
+        f"{section_prompt_context(payload, file_manifest=file_manifest)}"
+        f"{accepted_windows_prompt(accepted_windows) if accepted_windows else ''}"
+        f"{direct_transcript_prompt(payload) if file_manifest is None else ''}"
     )
+
+
+def section_prompt_context(
+    payload: dict[str, Any],
+    *,
+    file_manifest: list[dict[str, Any]] | None,
+) -> str:
+    section = payload.get("section") if isinstance(payload.get("section"), dict) else {}
+    episode = payload.get("episode") if isinstance(payload.get("episode"), dict) else {}
+    request = payload.get("request") if isinstance(payload.get("request"), dict) else {}
+    transcript = payload.get("transcript") if isinstance(payload.get("transcript"), dict) else {}
+    custom_instructions = str(request.get("custom_instructions") or "").strip()
+    lines = [
+        "Section context:",
+        f"- section key: {section.get('key')}",
+        f"- section label: {section.get('label')}",
+        f"- target platform: {section.get('target_platform')}",
+        f"- target clip count: {section.get('target_count')}",
+        (
+            "- duration range: "
+            f"{section.get('duration_min_seconds')} to {section.get('duration_max_seconds')} seconds"
+        ),
+        f"- focus: {section.get('focus')}",
+    ]
+    if episode.get("title"):
+        lines.append(f"- episode title: {episode.get('title')}")
+    if custom_instructions:
+        lines.append(f"- custom instructions: {custom_instructions}")
+    if file_manifest is not None:
+        lines.extend(
+            [
+                "Transcript source:",
+                f"- attached transcript segments: {transcript.get('segment_count')}",
+                f"- attached transcript duration seconds: {transcript.get('duration_seconds')}",
+                *attached_file_prompt_lines(file_manifest),
+            ]
+        )
+    return "\n".join(lines) + "\n"
+
+
+def attached_file_prompt_lines(file_manifest: list[dict[str, Any]]) -> list[str]:
+    lines = ["Attached files:"]
+    for file_info in file_manifest:
+        lines.append(
+            "- {filename} ({content_type}); {description}".format(
+                filename=file_info.get("filename"),
+                content_type=file_info.get("content_type"),
+                description=file_info.get("description"),
+            )
+        )
+    return lines
+
+
+def accepted_windows_prompt(accepted_windows: list[dict[str, float]] | None) -> str:
+    if not accepted_windows:
+        return ""
+    lines = ["Already accepted windows to avoid:"]
+    for window in accepted_windows:
+        lines.append(
+            "- start_seconds={start_seconds}, end_seconds={end_seconds}".format(
+                start_seconds=window.get("start_seconds"),
+                end_seconds=window.get("end_seconds"),
+            )
+        )
+    return "\n".join(lines) + "\n"
+
+
+def direct_transcript_prompt(payload: dict[str, Any]) -> str:
+    transcript = payload.get("transcript") if isinstance(payload.get("transcript"), dict) else {}
+    raw_segments = transcript.get("segments")
+    segments = raw_segments if isinstance(raw_segments, list) else []
+    if not segments:
+        return ""
+    lines = [
+        "Transcript segments:",
+        f"- segment count: {transcript.get('segment_count', len(segments))}",
+        f"- duration seconds: {transcript.get('duration_seconds')}",
+    ]
+    for segment in segments:
+        if not isinstance(segment, dict):
+            continue
+        lines.append(
+            "{index}. [{start_seconds}-{end_seconds}] {text}".format(
+                index=segment.get("index"),
+                start_seconds=segment.get("start_seconds"),
+                end_seconds=segment.get("end_seconds"),
+                text=segment.get("text"),
+            )
+        )
+    return "\n".join(lines) + "\n"
+
+
+def section_response_text_format(
+    target_platform: str,
+    *,
+    max_clips: int | None = None,
+) -> dict[str, Any]:
+    clips_schema: dict[str, Any] = {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "start_seconds": {"type": "number"},
+                "end_seconds": {"type": "number"},
+                "excerpt": {"type": "string"},
+                "reasoning": {"type": "string"},
+                "platform_metadata": {
+                    "type": "object",
+                    "properties": {
+                        target_platform: {
+                            "type": "object",
+                            "properties": {
+                                "title": {"type": "string"},
+                                "caption": {"type": "string"},
+                                "hashtags": {
+                                    "type": "array",
+                                    "items": {"type": "string"},
+                                },
+                            },
+                            "required": ["title", "caption", "hashtags"],
+                            "additionalProperties": False,
+                        }
+                    },
+                    "required": [target_platform],
+                    "additionalProperties": False,
+                },
+            },
+            "required": [
+                "start_seconds",
+                "end_seconds",
+                "excerpt",
+                "reasoning",
+                "platform_metadata",
+            ],
+            "additionalProperties": False,
+        },
+    }
+    if max_clips is not None:
+        clips_schema["maxItems"] = max(0, int(max_clips))
+    return {
+        "type": "json_schema",
+        "name": f"{target_platform}_section_output",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "properties": {
+                "clips": clips_schema,
+                "summary": {"type": "string"},
+            },
+            "required": ["clips", "summary"],
+            "additionalProperties": False,
+        },
+    }
 
 
 def context_summary(context: EpisodeContext | None) -> dict[str, Any]:
     if context is None:
         return {}
     return {
-        "target_audience": context.target_audience,
+        "guest_name": context.guest_name,
+        "guest_role": context.guest_role,
+        "guest_company": context.guest_company,
+        "icp": context.icp,
         "hot_topic": context.hot_topic,
-        "business_objectives": context.business_objectives,
         "episode_plan": context.episode_plan,
-        "editor_notes": context.editor_notes,
     }
 
 
 def heuristic_episode_title(episode: Episode, context: EpisodeContext | None) -> str:
     topic = clean_title(context.hot_topic if context else None)
-    guest = clean_title(episode.guest_name)
+    guest = clean_title(context.guest_name if context else None)
     if guest and topic:
         return clean_title(f"{guest} on {topic}") or "Untitled episode"
     if topic:
@@ -473,6 +945,37 @@ def langfuse_llm_input(
     )
 
 
+def langfuse_responses_file_input(
+    settings: Any,
+    *,
+    system_text: str,
+    user_text: str,
+    payload: dict[str, Any],
+    file_manifest: list[dict[str, Any]],
+) -> dict[str, Any]:
+    if not settings.langfuse_capture_llm_io:
+        return {
+            "capture_disabled": True,
+            "messages": [
+                message_digest({"role": "system", "content": system_text}),
+                message_digest({"role": "user", "content": user_text}),
+            ],
+            "payload_summary": llm_payload_summary(payload),
+            "file_manifest": file_manifest,
+        }
+    return truncate_for_langfuse(
+        {
+            "messages": [
+                {"role": "system", "content": system_text},
+                {"role": "user", "content": user_text},
+            ],
+            "prompt_payload": llm_payload_summary(payload),
+            "file_manifest": file_manifest,
+        },
+        settings.langfuse_max_llm_io_chars,
+    )
+
+
 def langfuse_llm_raw_output(
     settings: Any,
     content: str,
@@ -521,6 +1024,7 @@ def llm_model_parameters(
     temperature: float,
     max_tokens: int,
     response_format: dict[str, Any] | None = None,
+    text_format: dict[str, Any] | None = None,
     prompt_version: str | None = None,
 ) -> dict[str, Any]:
     return without_none(
@@ -528,25 +1032,30 @@ def llm_model_parameters(
             "temperature": temperature,
             "max_tokens": max_tokens,
             "response_format": response_format,
+            "text_format": text_format,
             "prompt_version": prompt_version,
         }
     )
 
 
 def llm_payload_summary(payload: dict[str, Any]) -> dict[str, Any]:
-    candidates = payload.get("candidate_moments")
-    candidate_items = candidates if isinstance(candidates, list) else []
+    transcript = payload.get("transcript")
+    raw_transcript_segments = transcript.get("segments") if isinstance(transcript, dict) else []
+    transcript_segments = (
+        raw_transcript_segments if isinstance(raw_transcript_segments, list) else []
+    )
     return {
         "episode": payload.get("episode"),
         "section": payload.get("section"),
         "request": payload.get("request"),
-        "transcript": payload.get("transcript"),
+        "transcript": {
+            **transcript,
+            "segments": f"{len(transcript_segments)} segments",
+        }
+        if isinstance(transcript, dict)
+        else transcript,
         "transcript_excerpt_chars": len(str(payload.get("transcript_excerpt") or "")),
         "supporting_document_count": len(payload.get("supporting_documents") or []),
-        "candidate_count": len(candidate_items),
-        "candidate_ids": [
-            candidate.get("id") for candidate in candidate_items if isinstance(candidate, dict)
-        ],
     }
 
 
@@ -556,8 +1065,13 @@ def llm_response_summary(payload: dict[str, Any]) -> dict[str, Any]:
     return {
         "clip_count": len(clips),
         "summary": payload.get("summary") if isinstance(payload, dict) else None,
-        "source_candidate_ids": [
-            clip.get("source_candidate_id") for clip in clips if isinstance(clip, dict)
+        "clip_windows": [
+            {
+                "start_seconds": clip.get("start_seconds"),
+                "end_seconds": clip.get("end_seconds"),
+            }
+            for clip in clips
+            if isinstance(clip, dict)
         ],
     }
 
@@ -609,6 +1123,53 @@ def langchain_usage_details(response: Any) -> dict[str, int] | None:
         cleaned = {key: value for key, value in details.items() if isinstance(value, int)}
         return cleaned or None
     return None
+
+
+def openai_responses_output_text(response: dict[str, Any]) -> str:
+    output_text = response.get("output_text")
+    if isinstance(output_text, str):
+        return output_text
+
+    parts: list[str] = []
+    for output_item in response.get("output") or []:
+        if not isinstance(output_item, dict):
+            continue
+        for content_item in output_item.get("content") or []:
+            if not isinstance(content_item, dict):
+                continue
+            text = content_item.get("text")
+            if isinstance(text, str):
+                parts.append(text)
+    return "\n".join(parts)
+
+
+def openai_responses_finish_reason(response: dict[str, Any]) -> str | None:
+    status = response.get("status")
+    if status is not None:
+        return str(status)
+    return None
+
+
+def openai_responses_metadata(response: dict[str, Any]) -> dict[str, Any]:
+    metadata: dict[str, Any] = {}
+    for key in ("id", "created_at", "model", "status"):
+        value = response.get(key)
+        if value is not None:
+            metadata[f"response_{key}"] = value
+    return metadata
+
+
+def openai_responses_usage_details(response: dict[str, Any]) -> dict[str, int] | None:
+    usage = response.get("usage")
+    if not isinstance(usage, dict):
+        return None
+    details = {
+        "input": usage.get("input_tokens") or usage.get("prompt_tokens"),
+        "output": usage.get("output_tokens") or usage.get("completion_tokens"),
+        "total": usage.get("total_tokens"),
+    }
+    cleaned = {key: value for key, value in details.items() if isinstance(value, int)}
+    return cleaned or None
 
 
 def usage_int(usage: Any, *names: str) -> int | None:
