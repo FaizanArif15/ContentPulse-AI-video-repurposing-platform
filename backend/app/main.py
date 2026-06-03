@@ -17,6 +17,25 @@ settings = get_settings()
 configure_logging(settings)
 
 
+async def _reset_stale_media_analysis() -> None:
+    """Reset any episodes left in 'running' state from a previous server process."""
+    from sqlalchemy import text
+    from app.db.session import AsyncSessionLocal
+
+    async with AsyncSessionLocal() as db:
+        result = await db.execute(
+            text(
+                "UPDATE episodes SET media_analysis_status = 'none' "
+                "WHERE media_analysis_status = 'running'"
+            )
+        )
+        if result.rowcount:
+            logger.warning(
+                "Reset {} stale media_analysis_status='running' episodes on startup",
+                result.rowcount,
+            )
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     logger.info(
@@ -25,6 +44,7 @@ async def lifespan(_: FastAPI):
         settings.environment,
         settings.api_v1_prefix,
     )
+    await _reset_stale_media_analysis()
     yield
     logger.info("Shutting down {}", settings.app_name)
     flush_langfuse()
