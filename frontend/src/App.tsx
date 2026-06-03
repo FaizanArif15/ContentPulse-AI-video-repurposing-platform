@@ -17,6 +17,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Play,
+  Plus,
   Radio,
   Save,
   Scissors,
@@ -288,10 +289,6 @@ export default function App() {
   const [analysisEvent, setAnalysisEvent] = useState<AnalysisEvent | null>(null);
   const analysisEventSourceRef = useRef<EventSource | null>(null);
   const analysisEventStartedAtRef = useRef("");
-  const [createForm, setCreateForm] = useState({
-    title: "",
-    recording_date: ""
-  });
   const [contextForm, setContextForm] = useState(emptyContext);
   const [transcriptText, setTranscriptText] = useState("");
   const [transcriptFile, setTranscriptFile] = useState<File | null>(null);
@@ -791,26 +788,6 @@ export default function App() {
     });
   }
 
-  function createEpisode(event: FormEvent) {
-    event.preventDefault();
-    run("Episode", () => api.createEpisode(episodeCreatePayload()), (episode) => {
-      setEpisodes((current) => [episode, ...current]);
-      setSelectedEpisodeId(episode.id);
-      setCreateForm({
-        title: "",
-        recording_date: ""
-      });
-    });
-  }
-
-  function episodeCreatePayload() {
-    return {
-      ...createForm,
-      title: createForm.title.trim() || "Untitled episode",
-      recording_date: createForm.recording_date.trim() || null
-    };
-  }
-
   function createUntitledEpisode() {
     run("Episode", () => api.createEpisode({ title: "Untitled episode" }), (episode) => {
       setEpisodes((current) => [episode, ...current]);
@@ -1197,11 +1174,24 @@ export default function App() {
           </button>
         </div>
 
-        <nav className="sidebar-nav" aria-label="Workspace">
-          <a href="#intake">Intake</a>
-          <a href="#instructions">Instructions</a>
-          <a href="#board">Board</a>
-        </nav>
+        <form
+          className="sidebar-create"
+          onSubmit={(event) => {
+            event.preventDefault();
+            createUntitledEpisode();
+          }}
+        >
+          <button
+            className="sidebar-create-button"
+            type="submit"
+            disabled={Boolean(busy)}
+            aria-label="Create new episode"
+            title="Create new episode"
+          >
+            <Plus size={16} />
+            <span>Create new episode</span>
+          </button>
+        </form>
 
         <section className="sidebar-history" aria-label="Episode history">
           <div className="sidebar-history-title">
@@ -1237,22 +1227,6 @@ export default function App() {
           </div>
         </section>
 
-        <form className="sidebar-create" onSubmit={createEpisode}>
-          <div className="sidebar-create-title">
-            <FileText size={15} />
-            <span>New episode</span>
-          </div>
-          <div className="sidebar-create-row">
-            <input
-              value={createForm.title}
-              onChange={(event) => setCreateForm({ ...createForm, title: event.target.value })}
-              placeholder="Episode title"
-            />
-            <button type="submit" disabled={Boolean(busy)} aria-label="Create episode" title="Create episode">
-              <Sparkles size={16} />
-            </button>
-          </div>
-        </form>
           </>
         )}
       </aside>
