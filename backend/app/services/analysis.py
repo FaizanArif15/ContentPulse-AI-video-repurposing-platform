@@ -9,6 +9,7 @@ from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.models import (
     Asset,
     ClipCandidate,
@@ -20,6 +21,7 @@ from app.models import (
 from app.schemas.api import AnalysisRequest
 from app.services.analysis_events import publish_analysis_event
 from app.services.llm import suggest_episode_title
+from app.services.media_analysis import run_media_analysis_async, silences_from_analysis, refine_clip_timing
 from app.services.observability import observation, safe_update
 
 
@@ -233,6 +235,20 @@ async def analyze_episode(
                 "generated_title": generated_title,
             },
         )
+
+        # Kick off boundary refinement in the background; SSE stream completes immediately.
+        source_asset = await _get_video_or_audio_asset(session, episode_id)
+        if source_asset:
+            import asyncio
+            asyncio.create_task(
+                _apply_media_refinement(episode_id, source_asset.path)
+            )
+        else:
+            logger.debug(
+                "Skipping media boundary refinement — no video/audio asset episode_id={}",
+                episode_id,
+            )
+
         return AnalysisResult(
             episode_id=episode_id,
             status="completed",
@@ -494,3 +510,65 @@ def _clip_text(text: str, limit: int = 900) -> str:
     if len(cleaned) <= limit:
         return cleaned
     return cleaned[: limit - 1].rsplit(" ", 1)[0] + "..."
+
+
+async def _get_video_or_audio_asset(session: AsyncSession, episode_id: str) -> Asset | None:
+    result = await session.execute(
+        select(Asset)
+        .where(Asset.episode_id == episode_id, Asset.asset_type.in_({"video", "audio"}))
+        .order_by(Asset.created_at.desc())
+    )
+    return result.scalars().first()
+
+
+async def _apply_media_refinement(episode_id: str, source_path_str: str) -> None:
+    from pathlib import Path
+    from app.db.session import AsyncSessionLocal
+
+    logger.info("Media boundary refinement starting episode_id={}", episode_id)
+    # Use a fresh DB session — the original session is committed/closed by the time this runs.
+    async with AsyncSessionLocal() as db:
+        try:
+            episode = await db.get(Episode, episode_id)
+            if episode is None:
+                return
+            episode.media_analysis_status = "running"
+            await db.commit()
+
+            analysis = await run_media_analysis_async(
+                episode_id,
+                Path(source_path_str),
+                get_settings().storage_root,
+            )
+            silences = silences_from_analysis(analysis)
+
+            clip_result = await db.execute(
+                select(ClipCandidate).where(ClipCandidate.episode_id == episode_id)
+            )
+            clips = list(clip_result.scalars())
+            refined_count = 0
+            for clip in clips:
+                timing = refine_clip_timing(clip.start_seconds, clip.end_seconds, silences)
+                if timing.start != clip.start_seconds or timing.end != clip.end_seconds:
+                    clip.start_seconds = timing.start
+                    clip.end_seconds = timing.end
+                    refined_count += 1
+
+            episode.media_analysis_status = "completed"
+            await db.commit()
+            logger.info(
+                "Media boundary refinement completed episode_id={} refined_clips={}",
+                episode_id,
+                refined_count,
+            )
+        except Exception as exc:
+            logger.exception(
+                "Media boundary refinement failed episode_id={} error={}", episode_id, exc
+            )
+            try:
+                episode = await db.get(Episode, episode_id)
+                if episode:
+                    episode.media_analysis_status = "failed"
+                    await db.commit()
+            except Exception:
+                pass

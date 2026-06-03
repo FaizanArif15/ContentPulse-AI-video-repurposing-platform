@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
@@ -754,9 +755,15 @@ async def render(
     session: AsyncSession = Depends(get_session),
 ) -> list[dict]:
     logger.info("Render requested clip_id={} render_types={}", clip_id, payload.render_types)
-    if await _get_owned_clip(session, clip_id, _current_owner_user_id(request)) is None:
+    clip = await _get_owned_clip(session, clip_id, _current_owner_user_id(request))
+    if clip is None:
         logger.warning("Render rejected, clip not found clip_id={}", clip_id)
         raise HTTPException(status_code=404, detail="Clip not found")
+
+    # Wait for media boundary refinement to finish before cutting, so FFmpeg
+    # gets the snapped timestamps instead of raw LLM values.
+    await _wait_for_media_refinement(session, clip.episode_id, timeout_seconds=60)
+
     try:
         rendered = await render_clip(session, clip_id, payload)
     except RenderPreconditionError as exc:
@@ -820,6 +827,19 @@ async def download_render(
         raise HTTPException(status_code=404, detail="Rendered clip not found")
     logger.info("Rendered clip download render_id={} filename={}", render_id, rendered.filename)
     return FileResponse(rendered.path, filename=rendered.filename)
+
+
+@router.get("/renders/{render_id}/stream")
+async def stream_render(
+    render_id: str, request: Request, session: AsyncSession = Depends(get_session)
+) -> FileResponse:
+    """Streaming endpoint for browser inline playback. FileResponse handles Range requests natively."""
+    rendered = await _get_owned_render(session, render_id, _current_owner_user_id(request))
+    if rendered is None or not rendered.path or not Path(rendered.path).exists():
+        logger.warning("Rendered clip stream not found render_id={}", render_id)
+        raise HTTPException(status_code=404, detail="Rendered clip not found")
+    content_type = "audio/mp4" if rendered.render_type == "audio" else "video/mp4"
+    return FileResponse(rendered.path, media_type=content_type)
 
 
 @router.get("/exports/{export_id}/download")
@@ -927,6 +947,7 @@ async def _episode_read(session: AsyncSession, episode: Episode) -> EpisodeRead:
         title=episode.title,
         recording_date=episode.recording_date,
         status=episode.status,
+        media_analysis_status=episode.media_analysis_status,
         context=_context_read(context) if context else None,
         clip_count=await _count(session, ClipCandidate, ClipCandidate.episode_id == episode.id),
         asset_count=await _count(session, Asset, Asset.episode_id == episode.id),
@@ -1008,4 +1029,38 @@ def _clip_read(clip: ClipCandidate) -> ClipRead:
         reasoning=clip.reasoning,
         metadata=clip.metadata_items,
         rendered_clips=clip.rendered_clips,
+    )
+
+
+async def _wait_for_media_refinement(
+    session: AsyncSession,
+    episode_id: str,
+    timeout_seconds: float = 60.0,
+    poll_interval: float = 1.5,
+) -> None:
+    """Block until media_analysis_status is no longer 'running', or timeout elapses.
+
+    Uses a scalar query each iteration so SQLAlchemy's identity map doesn't
+    return a stale cached value.
+    """
+    from sqlalchemy import text
+
+    deadline = asyncio.get_event_loop().time() + timeout_seconds
+    while asyncio.get_event_loop().time() < deadline:
+        result = await session.execute(
+            text("SELECT media_analysis_status FROM episodes WHERE id = :id"),
+            {"id": episode_id},
+        )
+        row = result.first()
+        if row is None or row[0] != "running":
+            return
+        logger.debug(
+            "Render waiting for media refinement episode_id={} remaining={:.1f}s",
+            episode_id,
+            deadline - asyncio.get_event_loop().time(),
+        )
+        await asyncio.sleep(poll_interval)
+    logger.warning(
+        "Render timed out waiting for media refinement episode_id={}, proceeding with current boundaries",
+        episode_id,
     )
