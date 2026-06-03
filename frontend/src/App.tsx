@@ -432,6 +432,7 @@ export default function App() {
   const canUploadTranscript = Boolean(selectedEpisodeId && !busy && (transcriptFile || transcriptText.trim()));
   const canUploadDocuments = Boolean(selectedEpisodeId && !busy && documentFiles.length);
   const visibleAnalysisEvent = analysisEvent?.episode_id === selectedEpisodeId ? analysisEvent : null;
+  const hasActiveEpisode = Boolean(selectedEpisode);
 
   async function login(event: FormEvent) {
     event.preventDefault();
@@ -594,6 +595,15 @@ export default function App() {
     setBusy("");
   }
 
+  function showDashboard() {
+    setSelectedEpisodeId("");
+    setClips([]);
+    setSelectedClipId("");
+    setEpisodeDetailsOpen(false);
+    closeAnalysisEventStream();
+    setAnalysisEvent(null);
+  }
+
   async function run<T>(
     label: string,
     action: () => Promise<T>,
@@ -674,7 +684,7 @@ export default function App() {
       const data = await api.episodes();
       setEpisodes(data);
       setSelectedEpisodeId((current) =>
-        current && data.some((episode) => episode.id === current) ? current : data[0]?.id ?? ""
+        current && data.some((episode) => episode.id === current) ? current : ""
       );
     } catch (error) {
       if (handleAuthFailure(error)) return;
@@ -700,8 +710,7 @@ export default function App() {
       setEpisodes((current) => {
         const next = current.filter((item) => item.id !== episode.id);
         if (selectedEpisodeId === episode.id) {
-          const nextSelectedEpisodeId = next[0]?.id ?? "";
-          setSelectedEpisodeId(nextSelectedEpisodeId);
+          setSelectedEpisodeId("");
           setClips([]);
           setSelectedClipId("");
         }
@@ -1132,14 +1141,19 @@ export default function App() {
       <aside className={`sidebar ${sidebarCollapsed ? "collapsed" : ""}`}>
         <div className="sidebar-top">
           {!sidebarCollapsed && (
-            <div className="brand">
+            <button
+              className="brand brand-button"
+              onClick={showDashboard}
+              type="button"
+              aria-label="Show dashboard"
+            >
               <div className="brand-mark">
                 <img src={aidxLogo} alt="AIDX" />
               </div>
               <div>
                 <strong>AURORA PRISM</strong>
               </div>
-            </div>
+            </button>
           )}
           <button
             className="ghost icon-button sidebar-collapse-button"
@@ -1245,7 +1259,8 @@ export default function App() {
         )}
       </aside>
 
-      <section className="workspace">
+      <section className={`workspace ${hasActiveEpisode ? "episode-workspace" : "dashboard-only"}`}>
+        {hasActiveEpisode && (
         <header className="topbar">
           <div>
             <span className="eyebrow">
@@ -1271,50 +1286,55 @@ export default function App() {
             </button>
           </div>
         </header>
+        )}
 
-        <section className="dashboard-overview" aria-label="Dashboard overview">
-          <div className="dashboard-overview-head">
-            <div>
-              <span className="section-kicker">
-                <Activity size={14} />
-                Dashboard
-              </span>
-              <h2>All episode stats</h2>
+        {!hasActiveEpisode && (
+          <section className="dashboard-overview dashboard-home" aria-label="Dashboard overview">
+            <div className="dashboard-overview-head">
+              <div>
+                <span className="section-kicker">
+                  <Activity size={14} />
+                  Dashboard
+                </span>
+                <h2>All episode stats</h2>
+              </div>
+              <small>{episodes.length} episodes created</small>
             </div>
-            <small>{episodes.length} episodes created</small>
-          </div>
-          <div className="dashboard-stat-grid">
-            {stubbedDashboardStats.map((stat) => (
-              <article className="dashboard-stat-card" key={stat.key}>
-                <div className="dashboard-stat-title">
-                  <span className="dashboard-stat-icon">
-                    <Layers3 size={15} />
-                  </span>
-                  <span>{stat.label}</span>
-                </div>
-                <strong>{stat.value}</strong>
-                <small>Total outputs</small>
-              </article>
-            ))}
-          </div>
-        </section>
+            <div className="dashboard-stat-grid">
+              {stubbedDashboardStats.map((stat) => (
+                <article className="dashboard-stat-card" key={stat.key}>
+                  <div className="dashboard-stat-title">
+                    <span className="dashboard-stat-icon">
+                      <Layers3 size={15} />
+                    </span>
+                    <span>{stat.label}</span>
+                  </div>
+                  <strong>{stat.value}</strong>
+                  <small>Total outputs</small>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
 
-        <section className="metrics-strip" aria-label="Output metrics">
-          <div>
-            <span>{clips.length}</span>
-            <small>Total outputs</small>
-          </div>
-          <div>
-            <span>{approvedCount}</span>
-            <small>Approved</small>
-          </div>
-          <div>
-            <span>{rejectedCount}</span>
-            <small>Rejected</small>
-          </div>
-        </section>
+        {hasActiveEpisode && (
+        <>
+          <section className="metrics-strip" aria-label="Output metrics">
+            <div>
+              <span>{clips.length}</span>
+              <small>Total outputs</small>
+            </div>
+            <div>
+              <span>{approvedCount}</span>
+              <small>Approved</small>
+            </div>
+            <div>
+              <span>{rejectedCount}</span>
+              <small>Rejected</small>
+            </div>
+          </section>
 
-        <div className="grid-layout">
+          <div className="grid-layout">
           <section className="panel intake" id="intake">
             <div className="panel-title">
               <Upload size={18} />
@@ -1766,7 +1786,9 @@ export default function App() {
               <div className="empty">Select an output</div>
             )}
           </section>
-        </div>
+          </div>
+        </>
+        )}
       </section>
     </main>
     {episodeDetailsOpen && selectedEpisode && (

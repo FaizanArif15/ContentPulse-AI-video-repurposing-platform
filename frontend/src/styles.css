@@ -267,6 +267,16 @@ label {
   gap: 10px;
 }
 
+.brand-button {
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  justify-content: flex-start;
+  min-height: auto;
+  padding: 0;
+  text-align: left;
+}
+
 .sidebar .brand {
   flex: 1 1 auto;
   gap: 8px;
@@ -522,6 +532,10 @@ label {
   padding: 12px 14px 16px;
 }
 
+.workspace.dashboard-only {
+  padding: 16px;
+}
+
 .topbar {
   align-items: center;
   background:
@@ -741,6 +755,12 @@ label {
   padding: 12px;
 }
 
+.dashboard-home {
+  margin-bottom: 0;
+  min-height: calc(100vh - 32px);
+  padding: 16px;
+}
+
 .dashboard-overview-head {
   align-items: flex-end;
   display: flex;
@@ -767,6 +787,11 @@ label {
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
+.dashboard-home .dashboard-stat-grid {
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+}
+
 .dashboard-stat-card {
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(248, 245, 255, 0.98));
@@ -779,6 +804,11 @@ label {
   overflow: hidden;
   padding: 11px;
   position: relative;
+}
+
+.dashboard-home .dashboard-stat-card {
+  min-height: 150px;
+  padding: 16px;
 }
 
 .dashboard-stat-card::before {
