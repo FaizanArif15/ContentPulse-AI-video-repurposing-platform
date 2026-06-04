@@ -77,6 +77,7 @@ export default function App() {
   const [settingsMessage, setSettingsMessage] = useState("");
   const [settingsTone, setSettingsTone] = useState<"success" | "error">("success");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [episodeDeleteTarget, setEpisodeDeleteTarget] = useState<Episode | null>(null);
   const [episodeDetailsOpen, setEpisodeDetailsOpen] = useState(false);
   const [episodeDetailsBusy, setEpisodeDetailsBusy] = useState(false);
   const [episodeDetailsMessage, setEpisodeDetailsMessage] = useState("");
@@ -85,10 +86,12 @@ export default function App() {
     title: "",
     recording_date: ""
   });
+  const [episodeTitleForm, setEpisodeTitleForm] = useState("");
   const [loginError, setLoginError] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [selectedEpisodeId, setSelectedEpisodeId] = useState("");
+  const [outputReviewEpisodeIds, setOutputReviewEpisodeIds] = useState<Set<string>>(() => new Set());
   const [clips, setClips] = useState<Clip[]>([]);
   const [selectedClipId, setSelectedClipId] = useState("");
   const [busy, setBusy] = useState("");
@@ -185,6 +188,12 @@ export default function App() {
     closeTranscriptionEventStream();
     setAnalysisEvent(null);
     setTranscriptionEvent(null);
+    setTranscriptText("");
+    setTranscriptFile(null);
+    setAudioAssetFile(null);
+    setVideoAssetFile(null);
+    setDocumentFiles([]);
+    setDocumentInputKey((key) => key + 1);
   }, [selectedEpisodeId]);
 
   const selectedEpisode = useMemo(
@@ -194,6 +203,7 @@ export default function App() {
   useEffect(() => {
     if (!selectedEpisode) {
       setEpisodeDetailsForm({ title: "", recording_date: "" });
+      setEpisodeTitleForm("");
       setContextForm(emptyContext);
       return;
     }
@@ -201,6 +211,7 @@ export default function App() {
       title: selectedEpisode.title,
       recording_date: selectedEpisode.recording_date ?? ""
     });
+    setEpisodeTitleForm(selectedEpisode.title);
     setContextForm({
       guest_name: selectedEpisode.context?.guest_name ?? "",
       guest_role: selectedEpisode.context?.guest_role ?? "",
@@ -244,6 +255,10 @@ export default function App() {
   const canUploadDocuments = Boolean(selectedEpisodeId && !busy && documentFiles.length);
   const visibleAnalysisEvent = analysisEvent?.episode_id === selectedEpisodeId ? analysisEvent : null;
   const hasActiveEpisode = Boolean(selectedEpisode);
+  const showOutputReview = Boolean(
+    selectedEpisodeId &&
+      (outputReviewEpisodeIds.has(selectedEpisodeId) || (selectedEpisode?.clip_count ?? 0) > 0)
+  );
 
   async function login(event: FormEvent) {
     event.preventDefault();
@@ -311,7 +326,7 @@ export default function App() {
   function openEpisodeDetails() {
     if (!selectedEpisode) return;
     setEpisodeDetailsForm({
-      title: selectedEpisode.title,
+      title: episodeTitleForm.trim() || selectedEpisode.title,
       recording_date: selectedEpisode.recording_date ?? ""
     });
     setEpisodeDetailsTone("success");
@@ -413,6 +428,7 @@ export default function App() {
     setSelectedEpisodeId("");
     setClips([]);
     setSelectedClipId("");
+    setEpisodeDeleteTarget(null);
     setEpisodeDetailsOpen(false);
     closeAnalysisEventStream();
     closeTranscriptionEventStream();
@@ -581,15 +597,23 @@ export default function App() {
     );
   }
 
-  async function deleteEpisode(episode: Episode) {
-    const confirmed = window.confirm(
-      `Delete "${episode.title}" from history? This removes its outputs, transcripts, assets, and exports.`
-    );
-    if (!confirmed) return;
+  function deleteEpisode(episode: Episode) {
+    setEpisodeDeleteTarget(episode);
+  }
+
+  async function confirmDeleteEpisode() {
+    if (!episodeDeleteTarget) return;
+    const episode = episodeDeleteTarget;
 
     setBusy("Delete episode");
     try {
       await api.deleteEpisode(episode.id);
+      setEpisodeDeleteTarget(null);
+      setOutputReviewEpisodeIds((current) => {
+        const next = new Set(current);
+        next.delete(episode.id);
+        return next;
+      });
       setEpisodes((current) => {
         const next = current.filter((item) => item.id !== episode.id);
         if (selectedEpisodeId === episode.id) {
@@ -715,6 +739,7 @@ export default function App() {
         recording_date: episodeDetailsForm.recording_date.trim() || null
       });
       mergeEpisode(updated);
+      setEpisodeTitleForm(updated.title);
       setEpisodeDetailsTone("success");
       setEpisodeDetailsMessage("Episode details saved.");
     } catch (error) {
@@ -734,6 +759,7 @@ export default function App() {
       const updated = await api.autoTitleEpisode(selectedEpisodeId, aiProvider);
       mergeEpisode(updated);
       setEpisodeDetailsForm((current) => ({ ...current, title: updated.title }));
+      setEpisodeTitleForm(updated.title);
       setEpisodeDetailsTone("success");
       setEpisodeDetailsMessage("Episode title generated.");
     } catch (error) {
@@ -748,7 +774,17 @@ export default function App() {
   function saveContext(event: FormEvent) {
     event.preventDefault();
     if (!selectedEpisodeId) return;
-    run("Context", () => api.saveContext(selectedEpisodeId, contextForm), loadEpisodes);
+    const title = episodeTitleForm.trim() || "Untitled episode";
+    run(
+      "Context",
+      async () => {
+        if (selectedEpisode && title !== selectedEpisode.title) {
+          await api.updateEpisode(selectedEpisodeId, { title });
+        }
+        await api.saveContext(selectedEpisodeId, contextForm);
+      },
+      loadEpisodes
+    );
   }
 
   function uploadTranscript(event: FormEvent) {
@@ -808,6 +844,7 @@ export default function App() {
   async function analyzeEpisode() {
     if (!selectedEpisodeId || !transcriptReady || !hasSelectedOutputSection) return;
     const episodeId = selectedEpisodeId;
+    setOutputReviewEpisodeIds((current) => new Set(current).add(episodeId));
     startAnalysisEventStream(episodeId);
     setBusy("Analysis");
     try {
@@ -1173,6 +1210,9 @@ export default function App() {
             groupedOutputs={groupedOutputs}
             approvedCount={approvedCount}
             rejectedCount={rejectedCount}
+            showOutputReview={showOutputReview}
+            episodeTitle={episodeTitleForm}
+            setEpisodeTitle={setEpisodeTitleForm}
             contextForm={contextForm}
             setContextForm={setContextForm}
             transcriptText={transcriptText}
@@ -1224,6 +1264,55 @@ export default function App() {
         )}
       </section>
     </main>
+    {episodeDeleteTarget && (
+      <div className="modal-backdrop" role="presentation">
+        <section className="settings-dialog delete-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-episode-title">
+          <div className="settings-head">
+            <div>
+              <span className="eyebrow">
+                <Trash2 size={14} />
+                Episode History
+              </span>
+              <h2 id="delete-episode-title">Delete episode?</h2>
+            </div>
+            <button
+              className="ghost icon-button"
+              type="button"
+              onClick={() => setEpisodeDeleteTarget(null)}
+              disabled={busy === "Delete episode"}
+              aria-label="Close delete confirmation"
+            >
+              <XCircle size={18} />
+            </button>
+          </div>
+
+          <div className="delete-dialog-body">
+            <strong>{episodeDeleteTarget.title}</strong>
+            <small>Outputs, transcripts, assets, and exports will be removed.</small>
+          </div>
+
+          <div className="settings-actions">
+            <button
+              className="ghost"
+              type="button"
+              onClick={() => setEpisodeDeleteTarget(null)}
+              disabled={busy === "Delete episode"}
+            >
+              Cancel
+            </button>
+            <button
+              className="danger"
+              type="button"
+              onClick={confirmDeleteEpisode}
+              disabled={busy === "Delete episode"}
+            >
+              <Trash2 size={16} />
+              {busy === "Delete episode" ? "Deleting" : "Delete"}
+            </button>
+          </div>
+        </section>
+      </div>
+    )}
     {episodeDetailsOpen && selectedEpisode && (
       <div className="modal-backdrop" role="presentation">
         <section className="settings-dialog episode-dialog" role="dialog" aria-modal="true" aria-labelledby="episode-details-title">
