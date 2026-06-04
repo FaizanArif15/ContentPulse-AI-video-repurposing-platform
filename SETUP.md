@@ -34,7 +34,7 @@ Replace the password and session secret for any shared environment. New users ca
 
 Episode history is scoped per user. After sign in, a user only sees and operates on episodes they own; direct links to another user's episodes, clips, renders, or exports return `404`. Use the settings button in the user profile area to update display name, username, or password. New episodes can start as untitled workspaces, then be renamed from Episode details or titled automatically from available context after analysis.
 
-Azure OpenAI is the default:
+Azure OpenAI is the default provider:
 
 ```bash
 AI_PROVIDER=azure_openai
@@ -55,7 +55,7 @@ AZURE_API_VERSION=
 AZURE_DEPLOYMENT=
 ```
 
-To use standard OpenAI instead:
+To use standard OpenAI temporarily or locally instead:
 
 ```bash
 AI_PROVIDER=openai
@@ -64,9 +64,21 @@ OPENAI_MODEL=gpt-4.1-mini
 OPENAI_TRANSCRIPTION_MODEL=whisper-1
 ```
 
+If Azure chat settings are incomplete but `OPENAI_API_KEY` is configured, analysis and auto-title calls can resolve to OpenAI instead of failing on a missing Azure chat deployment.
+
 Audio uploads use standard OpenAI Whisper transcription when `OPENAI_API_KEY` is set. If no OpenAI key or Azure transcription deployment is configured, the audio asset is saved and transcription is skipped without replacing any existing transcript.
 
 Analysis runs use provider-backed section-specialist LLM agents. Each enabled section receives the transcript, context, supporting documents, and section settings, then selects clips directly from that material. Provider errors or unusable LLM output fail the analysis and surface through the API/event stream.
+
+YouTube keyword suggestions are available from each generated output. Leave `YOUTUBE_API_KEY` blank while reviewing the UI; the backend will return deterministic mock suggestions. Add a YouTube Data API v3 key later to enable live related-video keyword scoring:
+
+```bash
+YOUTUBE_API_KEY=
+YOUTUBE_REGION_CODE=US
+YOUTUBE_RELEVANCE_LANGUAGE=en
+YOUTUBE_SEARCH_DAYS=90
+YOUTUBE_REQUEST_TIMEOUT_SECONDS=15
+```
 
 Local Langfuse observability is configured by default for Docker:
 

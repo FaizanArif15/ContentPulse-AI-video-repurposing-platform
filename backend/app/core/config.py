@@ -48,6 +48,11 @@ class Settings(BaseSettings):
     langfuse_max_llm_io_chars: int = 250000
     llm_analysis_parallelism: int = 4
     openai_responses_timeout_seconds: int = 180
+    youtube_api_key: str | None = None
+    youtube_region_code: str = "US"
+    youtube_relevance_language: str = "en"
+    youtube_search_days: int = 90
+    youtube_request_timeout_seconds: int = 15
     log_level: str = "INFO"
     log_to_file: bool = True
     log_file: Path | None = None
@@ -127,6 +132,28 @@ class Settings(BaseSettings):
     @classmethod
     def normalize_openai_responses_timeout_seconds(cls, value: int) -> int:
         return max(30, min(600, value))
+
+    @field_validator("youtube_region_code")
+    @classmethod
+    def normalize_youtube_region_code(cls, value: str) -> str:
+        normalized = value.strip().upper()
+        return normalized[:2] or "US"
+
+    @field_validator("youtube_relevance_language")
+    @classmethod
+    def normalize_youtube_relevance_language(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        return normalized[:8] or "en"
+
+    @field_validator("youtube_search_days")
+    @classmethod
+    def normalize_youtube_search_days(cls, value: int) -> int:
+        return max(1, min(730, value))
+
+    @field_validator("youtube_request_timeout_seconds")
+    @classmethod
+    def normalize_youtube_request_timeout_seconds(cls, value: int) -> int:
+        return max(5, min(60, value))
 
     @property
     def uploads_dir(self) -> Path:

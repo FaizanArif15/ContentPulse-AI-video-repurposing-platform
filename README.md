@@ -76,7 +76,7 @@ The app supports database-backed sign up and login. If the `users` table is empt
 
 ## AI Provider Settings
 
-Set `AI_PROVIDER=azure_openai` or `AI_PROVIDER=openai`. Azure OpenAI is the default.
+Azure OpenAI is the default provider. Set `AI_PROVIDER=azure_openai` for the normal Azure path, or set `AI_PROVIDER=openai` locally when you only have a standard OpenAI API key. If Azure chat settings are incomplete but `OPENAI_API_KEY` is configured, the backend can resolve analysis and auto-title calls to OpenAI instead of failing on a missing Azure chat deployment.
 
 For Azure OpenAI, use:
 
@@ -101,6 +101,8 @@ OPENAI_TRANSCRIPTION_MODEL=whisper-1
 Audio files uploaded as transcript sources are transcribed with standard OpenAI Whisper when `OPENAI_API_KEY` is set. If neither OpenAI Whisper nor an Azure transcription deployment is configured, the audio asset is still saved and transcript creation is skipped.
 
 Analysis uses provider-backed section-specialist LLM agents. Each enabled section receives the transcript, context, supporting documents, and section settings, then selects clips directly from that material. Provider errors or unusable LLM output fail the analysis and surface through the API/event stream.
+
+YouTube keyword suggestions use `YOUTUBE_API_KEY` when configured. If the key is blank, the backend returns deterministic mock suggestions so the UI can be reviewed before live API access is added. Optional settings are `YOUTUBE_REGION_CODE`, `YOUTUBE_RELEVANCE_LANGUAGE`, `YOUTUBE_SEARCH_DAYS`, and `YOUTUBE_REQUEST_TIMEOUT_SECONDS`.
 
 Langfuse traces for analysis include generation records named `llm_section_analysis`. When `LANGFUSE_CAPTURE_LLM_IO=true`, the trace input contains the exact system/user chat messages and prompt payload, and the output contains the raw assistant JSON, token usage, retry metadata, model, provider, and prompt version. Set `LANGFUSE_CAPTURE_LLM_IO=false` in sensitive environments to store hashes, lengths, and summaries instead of raw transcript/prompt text.
 

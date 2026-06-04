@@ -703,6 +703,58 @@ Errors:
 
 - `404` if the clip does not exist
 
+### POST `/clips/{clip_id}/keyword-suggestions`
+
+Suggests related SEO keywords, YouTube tags, and visible hashtags for one output. When `YOUTUBE_API_KEY` is not configured, the endpoint returns deterministic mock suggestions with the same response shape.
+
+Input JSON:
+
+```json
+{
+  "max_keywords": 12,
+  "max_videos": 8
+}
+```
+
+Optional input:
+
+```json
+{
+  "query": "enterprise AI governance",
+  "max_keywords": 12,
+  "max_videos": 8
+}
+```
+
+Output:
+
+```json
+{
+  "clip_id": "uuid",
+  "query": "enterprise AI governance",
+  "source": "mock",
+  "region_code": "US",
+  "relevance_language": "en",
+  "seo_keywords": [
+    {
+      "term": "enterprise ai",
+      "score": 1.0,
+      "sources": ["mock", "clip_context"],
+      "reason": "mocked from clip, metadata, and episode context for UI review"
+    }
+  ],
+  "youtube_tags": ["enterprise ai"],
+  "hashtags": ["#EnterpriseAI"],
+  "related_video_count": 3,
+  "related_video_titles": ["Mock: Enterprise AI Strategy Lessons"],
+  "warning": "YOUTUBE_API_KEY is not configured; showing mock keyword suggestions."
+}
+```
+
+Errors:
+
+- `404` if the clip does not exist or does not belong to the authenticated user
+
 ### PATCH `/clips/{clip_id}/status`
 
 Updates an output status, such as approved or rejected.
