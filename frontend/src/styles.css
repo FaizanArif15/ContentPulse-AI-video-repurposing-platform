@@ -246,6 +246,7 @@ label {
 .sidebar.collapsed {
   align-items: center;
   gap: 10px;
+  overflow: visible;
   padding: 12px 8px;
 }
 
@@ -387,12 +388,55 @@ label {
   justify-content: center;
   min-width: 44px;
   padding: 0;
+  position: relative;
   width: 44px;
 }
 
 .sidebar-quick-create:hover:not(:disabled) {
   background: var(--accent-soft);
   box-shadow: 0 12px 24px rgba(102, 39, 214, 0.18);
+}
+
+.sidebar-quick-create::before,
+.sidebar-quick-create::after {
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  top: 50%;
+  transform: translate(6px, -50%);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  z-index: 40;
+}
+
+.sidebar-quick-create::before {
+  border: 6px solid transparent;
+  border-right-color: rgba(38, 14, 75, 0.96);
+  content: "";
+  left: calc(100% + 2px);
+}
+
+.sidebar-quick-create::after {
+  background:
+    linear-gradient(180deg, rgba(61, 24, 112, 0.98), rgba(31, 10, 62, 0.98));
+  border: 1px solid rgba(190, 162, 255, 0.42);
+  border-radius: 8px;
+  box-shadow: 0 14px 28px rgba(19, 6, 36, 0.34);
+  color: #fff;
+  content: attr(data-tooltip);
+  font-size: 12px;
+  font-weight: 750;
+  left: calc(100% + 14px);
+  line-height: 1;
+  padding: 9px 10px;
+  white-space: nowrap;
+}
+
+.sidebar-quick-create:hover::before,
+.sidebar-quick-create:focus-visible::before,
+.sidebar-quick-create:hover::after,
+.sidebar-quick-create:focus-visible::after {
+  opacity: 1;
+  transform: translate(0, -50%);
 }
 
 .profile-panel {
@@ -1426,6 +1470,7 @@ label {
   justify-content: center;
   min-height: 40px;
   padding: 0 12px;
+  position: relative;
   width: 100%;
 }
 
@@ -1435,6 +1480,48 @@ label {
     linear-gradient(135deg, rgba(166, 116, 255, 1), rgba(122, 50, 241, 0.98) 52%, rgba(63, 19, 125, 0.98));
   border-color: rgba(216, 198, 255, 0.72);
   box-shadow: 0 16px 34px rgba(102, 39, 214, 0.42), 0 0 0 3px rgba(138, 77, 255, 0.18);
+}
+
+.sidebar-create-button::before,
+.sidebar-create-button::after {
+  left: 50%;
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  transform: translate(-50%, 4px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  z-index: 40;
+}
+
+.sidebar-create-button::before {
+  border: 6px solid transparent;
+  border-bottom-color: rgba(38, 14, 75, 0.96);
+  content: "";
+  top: calc(100% + 2px);
+}
+
+.sidebar-create-button::after {
+  background:
+    linear-gradient(180deg, rgba(61, 24, 112, 0.98), rgba(31, 10, 62, 0.98));
+  border: 1px solid rgba(190, 162, 255, 0.42);
+  border-radius: 8px;
+  box-shadow: 0 14px 28px rgba(19, 6, 36, 0.34);
+  color: #fff;
+  content: attr(data-tooltip);
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1;
+  padding: 9px 10px;
+  top: calc(100% + 13px);
+  white-space: nowrap;
+}
+
+.sidebar-create-button:hover::before,
+.sidebar-create-button:focus-visible::before,
+.sidebar-create-button:hover::after,
+.sidebar-create-button:focus-visible::after {
+  opacity: 1;
+  transform: translate(-50%, 0);
 }
 
 .episode-card {
