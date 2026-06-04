@@ -64,7 +64,33 @@ OPENAI_MODEL=gpt-4.1-mini
 OPENAI_TRANSCRIPTION_MODEL=whisper-1
 ```
 
-Audio uploads use standard OpenAI Whisper transcription when `OPENAI_API_KEY` is set. If no OpenAI key or Azure transcription deployment is configured, the audio asset is saved and transcription is skipped without replacing any existing transcript.
+Audio transcription provider is controlled by `TRANSCRIPTION_PROVIDER`. The default is `whisper_api` (OpenAI or Azure Whisper API). Set `TRANSCRIPTION_PROVIDER=whisperx` to use the local WhisperX engine instead, which produces sentence-level segments with speaker labels and word-level timestamps.
+
+WhisperX settings:
+
+```bash
+TRANSCRIPTION_PROVIDER=whisperx
+WHISPERX_MODEL=base          # tiny | base | small | medium | large-v2
+WHISPERX_DEVICE=cpu          # cpu | cuda
+WHISPERX_COMPUTE_TYPE=float32
+WHISPERX_LANGUAGE=en         # BCP-47 language code; defaults to en
+WHISPERX_DIARIZE=false       # true requires HUGGINGFACE_TOKEN
+HUGGINGFACE_TOKEN=hf_...     # required only when WHISPERX_DIARIZE=true
+```
+
+When `TRANSCRIPTION_PROVIDER=whisper_api`, standard OpenAI Whisper is used when `OPENAI_API_KEY` is set, falling back to Azure transcription when `AZURE_OPENAI_TRANSCRIPTION_DEPLOYMENT` is configured. If neither is set, the audio asset is saved and transcription is skipped without replacing any existing transcript.
+
+WhisperX must be installed in the backend virtualenv. For local development:
+
+```bash
+cd backend
+uv add whisperx
+# or, CPU-only torch first for smaller download:
+uv pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+uv pip install whisperx
+```
+
+WhisperX model weights are downloaded on first use and cached in `~/.cache/whisper/` and `~/.cache/huggingface/`. The base model is approximately 145 MB. The first transcription run will also download the wav2vec2 alignment model (~100 MB).
 
 Analysis runs use provider-backed section-specialist LLM agents. Each enabled section receives the transcript, context, supporting documents, and section settings, then selects clips directly from that material. Provider errors or unusable LLM output fail the analysis and surface through the API/event stream.
 
@@ -149,7 +175,7 @@ Use these pgAdmin connection values for the main AURORA PRISM app database:
 | Username | `aurora` |
 | Password | `aurora` |
 
-The app uses PostgreSQL and currently has 12 application tables. See [DATABASE_TABLES.md](DATABASE_TABLES.md) for the full table list, columns, relationships, and indexes.
+The app uses PostgreSQL and currently has 10 application tables. See [DATABASE_TABLES.md](DATABASE_TABLES.md) for the full table list, columns, relationships, and indexes.
 
 ## 3. Seed The Demo Episode
 
@@ -367,7 +393,18 @@ AZURE_API_KEY=...
 AZURE_DEPLOYMENT=...
 ```
 
-If an audio transcript upload is skipped, set `OPENAI_API_KEY` to enable OpenAI Whisper transcription or set `AZURE_OPENAI_TRANSCRIPTION_DEPLOYMENT` with the Azure endpoint and key.
+If audio transcription is skipped, check `TRANSCRIPTION_PROVIDER` in `.env`:
+- For WhisperX: ensure `TRANSCRIPTION_PROVIDER=whisperx` and that `whisperx` is installed (`uv add whisperx`).
+- For Whisper API: set `OPENAI_API_KEY` to enable OpenAI Whisper, or set `AZURE_OPENAI_TRANSCRIPTION_DEPLOYMENT` with the Azure endpoint and key.
+
+To verify WhisperX works locally:
+
+```bash
+cd backend
+python scripts/test_whisperx.py "path/to/audio.wav" en
+```
+
+If word-level timestamps are empty after transcription, the wav2vec2 alignment model may not support the detected language. Pass the language explicitly: `WHISPERX_LANGUAGE=en`.
 
 If rendering fails, check backend logs. FFmpeg is installed inside the backend Docker image. For local Uvicorn, confirm `ffmpeg` is installed on the host:
 

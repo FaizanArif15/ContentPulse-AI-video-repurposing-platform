@@ -502,27 +502,33 @@ def _context_payload(context: EpisodeContext | None) -> dict[str, Any]:
 
 
 def _transcript_payloads(segments: list[TranscriptSegment]) -> list[dict[str, Any]]:
-    return [
-        {
+    result = []
+    for index, segment in enumerate(segments, start=1):
+        entry: dict[str, Any] = {
             "index": index,
             "start_seconds": round(segment.start_seconds, 3),
             "end_seconds": round(segment.end_seconds, 3),
             "text": _clip_text(segment.text, TRANSCRIPT_SEGMENT_TEXT_LIMIT),
         }
-        for index, segment in enumerate(segments, start=1)
-    ]
+        if segment.speaker:
+            entry["speaker"] = segment.speaker
+        result.append(entry)
+    return result
 
 
 def _transcript_file_payloads(segments: list[TranscriptSegment]) -> list[dict[str, Any]]:
-    return [
-        {
+    result = []
+    for index, segment in enumerate(segments, start=1):
+        entry: dict[str, Any] = {
             "index": index,
             "start_seconds": round(segment.start_seconds, 3),
             "end_seconds": round(segment.end_seconds, 3),
             "text": segment.text,
         }
-        for index, segment in enumerate(segments, start=1)
-    ]
+        if segment.speaker:
+            entry["speaker"] = segment.speaker
+        result.append(entry)
+    return result
 
 
 def _section_drafts_from_response(

@@ -287,8 +287,11 @@ export default function App() {
   const [selectedClipId, setSelectedClipId] = useState("");
   const [busy, setBusy] = useState("");
   const [analysisEvent, setAnalysisEvent] = useState<AnalysisEvent | null>(null);
+  const [transcriptionEvent, setTranscriptionEvent] = useState<AnalysisEvent | null>(null);
   const analysisEventSourceRef = useRef<EventSource | null>(null);
   const analysisEventStartedAtRef = useRef("");
+  const transcriptionEventSourceRef = useRef<EventSource | null>(null);
+  const transcriptionEventStartedAtRef = useRef("");
   const [createForm, setCreateForm] = useState({
     title: "",
     recording_date: ""
@@ -611,6 +614,56 @@ export default function App() {
     analysisEventSourceRef.current = null;
   }
 
+  function closeTranscriptionEventStream() {
+    transcriptionEventSourceRef.current?.close();
+    transcriptionEventSourceRef.current = null;
+  }
+
+  function startTranscriptionEventStream(episodeId: string) {
+    const startedAt = new Date().toISOString();
+    transcriptionEventStartedAtRef.current = startedAt;
+    closeTranscriptionEventStream();
+    setTranscriptionEvent({
+      id: Date.now(),
+      episode_id: episodeId,
+      event_type: "transcription.started",
+      message: "Transcription started — this may take a few minutes",
+      level: "info",
+      progress: 5,
+      data: {},
+      created_at: startedAt,
+    });
+
+    const source = new EventSource(api.analysisEventsUrl(episodeId, startedAt));
+    transcriptionEventSourceRef.current = source;
+    source.addEventListener("analysis", (event) => {
+      try {
+        const parsed = JSON.parse(event.data) as AnalysisEvent;
+        if (
+          parsed.episode_id !== episodeId ||
+          !parsed.event_type.startsWith("transcription.") ||
+          isBeforeIsoTime(parsed.created_at, transcriptionEventStartedAtRef.current)
+        ) {
+          return;
+        }
+        setTranscriptionEvent(parsed);
+        if (isTerminalAnalysisEvent(parsed)) {
+          source.close();
+          if (transcriptionEventSourceRef.current === source) {
+            transcriptionEventSourceRef.current = null;
+          }
+        }
+      } catch {
+        // ignore malformed payloads
+      }
+    });
+    source.onerror = () => {
+      if (transcriptionEventSourceRef.current !== source) return;
+      source.close();
+      transcriptionEventSourceRef.current = null;
+    };
+  }
+
   function startAnalysisEventStream(episodeId: string) {
     const startedAt = new Date().toISOString();
     analysisEventStartedAtRef.current = startedAt;
@@ -912,12 +965,15 @@ export default function App() {
     event.preventDefault();
     const file = assetType === "audio" ? audioAssetFile : videoAssetFile;
     if (!selectedEpisodeId || !file) return;
+    const episodeId = selectedEpisodeId;
     const form = new FormData();
     form.append("file", file);
     form.append("asset_type", assetType);
-    run(assetType === "audio" ? "Audio" : "Video", () => api.uploadAsset(selectedEpisodeId, form), async () => {
+    run(assetType === "audio" ? "Audio" : "Video", () => api.uploadAsset(episodeId, form), async () => {
       if (assetType === "audio") {
         setAudioAssetFile(null);
+        // Start SSE stream to track WhisperX transcription progress
+        startTranscriptionEventStream(episodeId);
       } else {
         setVideoAssetFile(null);
       }
@@ -1387,8 +1443,21 @@ export default function App() {
                   />
                   <button type="submit" disabled={!audioAssetFile || !selectedEpisodeId || Boolean(busy)}>
                     <Mic2 size={16} />
-                    Upload Audio
+                    Upload &amp; Transcribe
                   </button>
+                  {transcriptionEvent?.episode_id === selectedEpisodeId && (
+                    <div className={`upload-hint transcription-status transcription-status--${transcriptionEvent.level}`}>
+                      {typeof transcriptionEvent.progress === "number" && (
+                        <div className="transcription-progress-bar">
+                          <div
+                            className="transcription-progress-fill"
+                            style={{ width: `${transcriptionEvent.progress}%` }}
+                          />
+                        </div>
+                      )}
+                      <span>{transcriptionEvent.message}</span>
+                    </div>
+                  )}
                 </form>
                 <form className="asset-upload-row" onSubmit={(event) => uploadAsset(event, "video")}>
                   <div className="asset-upload-head">
@@ -1450,9 +1519,12 @@ export default function App() {
               </label>
               <input
                 type="file"
-                accept={TRANSCRIPT_ACCEPT}
+                accept=".txt,.md,.vtt,.srt,.csv,.pdf,.docx"
                 onChange={(event) => setTranscriptFile(event.currentTarget.files?.[0] ?? null)}
               />
+              {transcriptFile && (
+                <p className="upload-hint">Transcript file selected — will be parsed for timestamps.</p>
+              )}
               <button type="submit" disabled={!canUploadTranscript}>
                 <Upload size={16} />
                 Parse Transcript

@@ -41,12 +41,13 @@ docker compose exec backend python scripts/seed_demo.py
 - FastAPI API under `/api`
 - SQLAlchemy 2.0 async ORM
 - Alembic migrations
-- PostgreSQL storage with 12 application tables documented in [DATABASE_TABLES.md](DATABASE_TABLES.md)
+- PostgreSQL storage with 10 application tables documented in [DATABASE_TABLES.md](DATABASE_TABLES.md)
 - FFmpeg rendering inside the backend container
 - `uv` is used for Python dependency management from `backend/pyproject.toml`
 - LangGraph + Azure OpenAI specialist analysis for TikTok, Reels, YouTube Shorts, LinkedIn, and Highlights
 - Azure OpenAI is the default AI provider, with standard OpenAI available as the second option
-- Audio transcript uploads use OpenAI Whisper when `OPENAI_API_KEY` is configured; otherwise audio is saved and transcription is skipped
+- **WhisperX** local transcription (`TRANSCRIPTION_PROVIDER=whisperx`) produces sentence-level segments with speaker labels and word-level timestamps; falls back to OpenAI/Azure Whisper API when WhisperX is not configured
+- Audio uploads (`asset_type=audio`) automatically trigger WhisperX transcription in the background with real-time SSE progress
 - Optional Langfuse observability for analysis, render, and export traces
 
 Local backend with `uv`:
@@ -98,7 +99,12 @@ OPENAI_MODEL=gpt-4.1-mini
 OPENAI_TRANSCRIPTION_MODEL=whisper-1
 ```
 
-Audio files uploaded as transcript sources are transcribed with standard OpenAI Whisper when `OPENAI_API_KEY` is set. If neither OpenAI Whisper nor an Azure transcription deployment is configured, the audio asset is still saved and transcript creation is skipped.
+Transcription provider is set with `TRANSCRIPTION_PROVIDER`:
+
+- `whisperx` (recommended) — local WhisperX engine; produces sentence-level segments with optional speaker labels (`WHISPERX_DIARIZE=true` + `HUGGINGFACE_TOKEN`) and word-level timestamps. Default language is English (`WHISPERX_LANGUAGE=en`). Requires `uv add whisperx` in the backend.
+- `whisper_api` (default) — calls OpenAI Whisper API when `OPENAI_API_KEY` is set, or Azure transcription when `AZURE_OPENAI_TRANSCRIPTION_DEPLOYMENT` is configured. If neither is set, audio is saved and transcription is skipped.
+
+When an audio asset is uploaded (`asset_type=audio`), transcription starts automatically in the background and streams progress via the `GET /episodes/{id}/analysis-events` SSE endpoint using `transcription.*` event types.
 
 Analysis uses provider-backed section-specialist LLM agents. Each enabled section receives the transcript, context, supporting documents, and section settings, then selects clips directly from that material. Provider errors or unusable LLM output fail the analysis and surface through the API/event stream.
 

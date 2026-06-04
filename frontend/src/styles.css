@@ -1731,3 +1731,40 @@ label {
     grid-template-columns: 1fr;
   }
 }
+
+/* Transcription progress */
+.upload-hint {
+  color: var(--ink-muted, #6b7280);
+  font-size: 0.8rem;
+  margin: 0;
+}
+
+.transcription-status {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.transcription-status--error {
+  color: var(--error, #dc2626);
+}
+
+.transcription-status--success {
+  color: var(--success, #16a34a);
+}
+
+.transcription-progress-bar {
+  background: var(--line, #e5e7eb);
+  border-radius: 4px;
+  height: 6px;
+  overflow: hidden;
+  width: 100%;
+}
+
+.transcription-progress-fill {
+  background: var(--accent, #7c3aed);
+  border-radius: 4px;
+  height: 100%;
+  transition: width 0.4s ease;
+}

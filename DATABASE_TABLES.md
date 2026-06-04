@@ -32,7 +32,7 @@ The app schema is defined in `backend/app/models/entities.py` and created by Ale
 
 ## Table Count
 
-The main app database has 9 application tables.
+The main app database has 10 application tables.
 
 | # | Table | Purpose |
 | --- | --- | --- |
@@ -40,11 +40,12 @@ The main app database has 9 application tables.
 | 2 | `episodes` | Stores podcast episode records and workflow status. |
 | 3 | `episode_contexts` | Stores guest profile, ideal customer profile, hot topic, and episode plan for one episode. |
 | 4 | `assets` | Stores uploaded media, documents, brand references, paths, and extracted text. |
-| 5 | `transcript_segments` | Stores timestamped transcript rows for an episode. |
-| 6 | `clip_candidates` | Stores section-specific output windows, timing, status, excerpt, and reasoning. |
-| 7 | `clip_metadata` | Stores titles, captions, and hashtags for clips. Platform comes from `clip_candidates.target_platform`. |
-| 8 | `rendered_clips` | Stores render output records, file paths, filenames, status, and errors. |
-| 9 | `export_packs` | Stores export ZIP handoff package records. |
+| 5 | `transcript_segments` | Stores sentence-level timestamped transcript rows with optional speaker label for an episode. |
+| 6 | `transcript_words` | Stores word-level timestamps aligned by WhisperX, linked to their parent segment. |
+| 7 | `clip_candidates` | Stores section-specific output windows, timing, status, excerpt, and reasoning. |
+| 8 | `clip_metadata` | Stores titles, captions, and hashtags for clips. Platform comes from `clip_candidates.target_platform`. |
+| 9 | `rendered_clips` | Stores render output records, file paths, filenames, status, and errors. |
+| 10 | `export_packs` | Stores export ZIP handoff package records. |
 
 ## Tables
 
@@ -82,6 +83,7 @@ Key columns:
 | `title` | `String(255)` | Episode title. |
 | `recording_date` | `String(64)` | Optional recording date. |
 | `status` | `String(64)` | Episode workflow status, default `draft`. |
+| `media_analysis_status` | `String(64)` | Status of FFmpeg silence detection analysis, default `none`. |
 | `created_at` | `DateTime(timezone=True)` | Created timestamp. |
 | `updated_at` | `DateTime(timezone=True)` | Updated timestamp. |
 
@@ -142,7 +144,7 @@ Indexes:
 
 ### `transcript_segments`
 
-Timestamped transcript content.
+Sentence-level timestamped transcript content. When transcribed via WhisperX, each row represents one spoken sentence with an optional speaker label.
 
 Key columns:
 
@@ -150,13 +152,45 @@ Key columns:
 | --- | --- | --- |
 | `id` | `String(36)` | Primary key UUID string. |
 | `episode_id` | `String(36)` | Foreign key to `episodes.id`. |
-| `start_seconds` | `Float` | Segment start time. |
-| `end_seconds` | `Float` | Segment end time. |
-| `text` | `Text` | Transcript text. |
+| `start_seconds` | `Float` | Segment start time in seconds. |
+| `end_seconds` | `Float` | Segment end time in seconds. |
+| `text` | `Text` | Sentence text. When diarized, prefixed with `[SPEAKER_00]` label. |
+| `speaker` | `String(255)` | Optional speaker label from WhisperX diarization, e.g. `SPEAKER_00`. Null for non-WhisperX sources. |
+| `created_at` | `DateTime(timezone=True)` | Created timestamp. |
+| `updated_at` | `DateTime(timezone=True)` | Updated timestamp. |
+
+Relationships:
+
+- Has many `transcript_words` rows (one-to-many via `segment_id`).
 
 Indexes:
 
 - `ix_transcript_episode_start` on `episode_id`, `start_seconds`.
+
+### `transcript_words`
+
+Word-level timestamps produced by WhisperX forced alignment (wav2vec2). Only populated when `TRANSCRIPTION_PROVIDER=whisperx`. Used for subtitle generation and precise cut-point alignment.
+
+Key columns:
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | `String(36)` | Primary key UUID string. |
+| `episode_id` | `String(36)` | Foreign key to `episodes.id` (CASCADE DELETE). Indexed for episode-wide queries. |
+| `segment_id` | `String(36)` | Nullable foreign key to `transcript_segments.id` (SET NULL). Links word to its parent sentence. |
+| `word` | `String(512)` | Individual word token. |
+| `start_seconds` | `Float` | Word start time in seconds. |
+| `end_seconds` | `Float` | Word end time in seconds. |
+| `created_at` | `DateTime(timezone=True)` | Created timestamp. |
+| `updated_at` | `DateTime(timezone=True)` | Updated timestamp. |
+
+Relationships:
+
+- Belongs to one `transcript_segments` row through `segment_id` when set.
+
+Indexes:
+
+- `ix_transcript_words_episode_id` on `episode_id`.
 
 ### `clip_candidates`
 
@@ -253,3 +287,6 @@ Relationship:
 - Clip duration is computed from `clip_candidates.end_seconds - clip_candidates.start_seconds` in the API and render pipeline.
 - The optional Langfuse profile in Docker Compose has its own separate database containers and is not part of the AURORA PRISM application schema.
 - Files themselves are stored on disk under `STORAGE_ROOT`; the database stores paths and metadata.
+- `transcript_words` is only populated when WhisperX is the transcription provider (`TRANSCRIPTION_PROVIDER=whisperx`). For Whisper API and file-upload transcript sources, the table stays empty.
+- The `speaker` column on `transcript_segments` is only set by WhisperX diarization (requires `WHISPERX_DIARIZE=true` and `HUGGINGFACE_TOKEN`). It is `null` for all other transcript sources.
+- Migration chain: `20260603_0017` adds `media_analysis_status` to `episodes`; `20260603_0018` adds `speaker` to `transcript_segments` and creates the `transcript_words` table.

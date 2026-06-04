@@ -8,6 +8,7 @@ from loguru import logger
 from app.core.config import Settings, get_settings
 from app.services.ai_clients import make_chat_client
 from app.services.transcripts import ParsedSegment, parse_transcript
+from app.services.whisperx_transcription import ParsedWord, WhisperXUnavailable, transcribe_with_whisperx
 
 
 class AudioTranscriptionUnavailable(RuntimeError):
@@ -41,8 +42,19 @@ def is_transcribable_upload(filename: str | None, content_type: str | None) -> b
 
 async def transcribe_audio_file(
     path: Path, content_type: str | None = None, settings: Settings | None = None
-) -> list[ParsedSegment]:
+) -> tuple[list[ParsedSegment], list[ParsedWord] | None]:
     settings = settings or get_settings()
+
+    # WhisperX local provider
+    if settings.transcription_provider == "whisperx":
+        logger.info("Transcribing with WhisperX path={}", path)
+        try:
+            segments, words = await transcribe_with_whisperx(path, settings)
+            return segments, words
+        except WhisperXUnavailable as exc:
+            raise AudioTranscriptionUnavailable(str(exc)) from exc
+
+    # Whisper API providers (OpenAI / Azure)
     client: Any
     model: str
     provider: str
@@ -82,7 +94,7 @@ async def transcribe_audio_file(
 
     segments = _segments_from_transcription(response)
     logger.info("Audio transcription parsed path={} segment_count={}", path, len(segments))
-    return segments
+    return segments, None
 
 
 async def _request_verbose_transcription(client: Any, path: Path, model: str) -> Any:

@@ -97,8 +97,28 @@ class TranscriptSegment(Base, TimestampMixin):
     start_seconds: Mapped[float] = mapped_column(Float)
     end_seconds: Mapped[float] = mapped_column(Float)
     text: Mapped[str] = mapped_column(Text)
+    speaker: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     episode: Mapped[Episode] = relationship(back_populates="transcript_segments")
+    words: Mapped[list["TranscriptWord"]] = relationship(
+        back_populates="segment", cascade="all, delete-orphan"
+    )
+
+
+class TranscriptWord(Base, TimestampMixin):
+    __tablename__ = "transcript_words"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    episode_id: Mapped[str] = mapped_column(ForeignKey("episodes.id", ondelete="CASCADE"), index=True)
+    segment_id: Mapped[str | None] = mapped_column(
+        ForeignKey("transcript_segments.id", ondelete="SET NULL"), nullable=True
+    )
+    word: Mapped[str] = mapped_column(String(512))
+    start_seconds: Mapped[float] = mapped_column(Float)
+    end_seconds: Mapped[float] = mapped_column(Float)
+
+    episode: Mapped["Episode"] = relationship()
+    segment: Mapped["TranscriptSegment | None"] = relationship(back_populates="words")
 
 
 class ClipCandidate(Base, TimestampMixin):

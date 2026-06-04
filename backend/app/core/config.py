@@ -46,6 +46,13 @@ class Settings(BaseSettings):
     langfuse_release: str | None = "aurora-prism-mvp"
     langfuse_capture_llm_io: bool = True
     langfuse_max_llm_io_chars: int = 250000
+    transcription_provider: str = "whisper_api"  # "whisper_api" | "whisperx"
+    whisperx_model: str = "base"
+    whisperx_device: str = "cpu"
+    whisperx_compute_type: str = "float32"
+    whisperx_language: str = "en"
+    whisperx_diarize: bool = False
+    huggingface_token: str | None = None
     llm_analysis_parallelism: int = 4
     openai_responses_timeout_seconds: int = 180
     log_level: str = "INFO"
