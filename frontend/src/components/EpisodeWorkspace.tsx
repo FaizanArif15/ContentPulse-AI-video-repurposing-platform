@@ -54,6 +54,7 @@ type EpisodeWorkspaceProps = {
   setContextForm: Dispatch<SetStateAction<EpisodeContextForm>>;
   transcriptText: string;
   setTranscriptText: Dispatch<SetStateAction<string>>;
+  transcriptFile: File | null;
   setTranscriptFile: Dispatch<SetStateAction<File | null>>;
   audioAssetFile: File | null;
   setAudioAssetFile: Dispatch<SetStateAction<File | null>>;
@@ -76,6 +77,7 @@ type EpisodeWorkspaceProps = {
   canUploadDocuments: boolean;
   hasMediaAsset: boolean;
   visibleAnalysisEvent: AnalysisEvent | null;
+  transcriptionEvent: AnalysisEvent | null;
   openEpisodeDetails: () => void;
   exportEpisode: () => void;
   saveContext: (event: FormEvent<HTMLFormElement>) => void;
@@ -109,6 +111,7 @@ export function EpisodeWorkspace({
   setContextForm,
   transcriptText,
   setTranscriptText,
+  transcriptFile,
   setTranscriptFile,
   audioAssetFile,
   setAudioAssetFile,
@@ -131,6 +134,7 @@ export function EpisodeWorkspace({
   canUploadDocuments,
   hasMediaAsset,
   visibleAnalysisEvent,
+  transcriptionEvent,
   openEpisodeDetails,
   exportEpisode,
   saveContext,
@@ -272,8 +276,21 @@ export function EpisodeWorkspace({
                 />
                 <button type="submit" disabled={!audioAssetFile || !selectedEpisodeId || Boolean(busy)}>
                   <Mic2 size={16} />
-                  Upload Audio
+                  Upload &amp; Transcribe
                 </button>
+                {transcriptionEvent?.episode_id === selectedEpisodeId && (
+                  <div className={`upload-hint transcription-status transcription-status--${transcriptionEvent.level}`}>
+                    {typeof transcriptionEvent.progress === "number" && (
+                      <div className="transcription-progress-bar">
+                        <div
+                          className="transcription-progress-fill"
+                          style={{ width: `${transcriptionEvent.progress}%` }}
+                        />
+                      </div>
+                    )}
+                    <span>{transcriptionEvent.message}</span>
+                  </div>
+                )}
               </form>
               <form className="asset-upload-row" onSubmit={(event) => uploadAsset(event, "video")}>
                 <div className="asset-upload-head">
@@ -338,6 +355,9 @@ export function EpisodeWorkspace({
               accept={TRANSCRIPT_ACCEPT}
               onChange={(event) => setTranscriptFile(event.currentTarget.files?.[0] ?? null)}
             />
+            {transcriptFile && (
+              <p className="upload-hint">Transcript file selected — will be parsed for timestamps.</p>
+            )}
             <button type="submit" disabled={!canUploadTranscript}>
               <Upload size={16} />
               Parse Transcript

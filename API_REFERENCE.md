@@ -466,7 +466,7 @@ Errors:
 
 ### POST `/episodes/{episode_id}/assets`
 
-Uploads a media file, document, image, or brand reference.
+Uploads a media file, document, image, or brand reference. When `asset_type=audio` and the file is a supported audio format, WhisperX transcription starts automatically as a background task after the upload returns. Progress is streamed via the analysis-events SSE endpoint using `transcription.*` event types.
 
 Content type:
 
@@ -497,12 +497,21 @@ Parsed `guest_document`, `brand_reference`, `document`, and `supporting_document
 
 Output: `AssetRead`
 
+Transcription SSE event types (streamed to `GET /episodes/{id}/analysis-events`):
+
+| Event type | Meaning |
+| --- | --- |
+| `transcription.started` | WhisperX has begun processing |
+| `transcription.processing` | Transcription complete, saving segments to DB |
+| `transcription.completed` | Segments and words saved; `data` includes `segment_count` and `word_count` |
+| `transcription.error` | Transcription failed; `message` has the reason |
+
 Example:
 
 ```bash
 curl -X POST http://localhost:8100/api/episodes/{episode_id}/assets \
-  -F "asset_type=video" \
-  -F "file=@episode.mp4"
+  -F "asset_type=audio" \
+  -F "file=@episode.wav"
 ```
 
 Errors:
@@ -511,7 +520,7 @@ Errors:
 
 ### POST `/episodes/{episode_id}/transcript`
 
-Uploads, pastes, or transcribes a transcript source. Existing transcript segments for the episode are replaced after a transcript is parsed successfully. If audio transcription is skipped because no transcription provider is configured, the uploaded audio asset is saved and existing transcript segments are left unchanged.
+Uploads or pastes a text-based transcript source. Existing transcript segments for the episode are replaced after parsing. Use `POST /assets` with `asset_type=audio` for audio files — that triggers WhisperX automatically.
 
 Content type:
 
@@ -521,20 +530,13 @@ multipart/form-data
 
 Option A input fields:
 
-- `file`: transcript document file or transcribable audio/video file
-- `source_format`: optional, one of `txt`, `md`, `vtt`, `srt`, `csv`, `pdf`, `docx`; ignored for audio/video files
+- `file`: transcript document file (`.txt`, `.md`, `.vtt`, `.srt`, `.csv`, `.pdf`, `.docx`)
+- `source_format`: optional, one of `txt`, `md`, `vtt`, `srt`, `csv`, `pdf`, `docx`
 
 Supported transcript document files:
 
 - `txt`, `md`, `vtt`, `srt`, `csv`, `pdf`, `docx`
 - PDF/DOCX transcript files are stored as `transcript_source` assets and parsed into transcript segments
-
-Supported audio/video transcript files:
-
-- `mp3`, `mp4`, `mpeg`, `mpga`, `m4a`, `wav`, `webm`
-- Uses standard OpenAI Whisper when `OPENAI_API_KEY` is set
-- Falls back to Azure transcription when `AZURE_OPENAI_TRANSCRIPTION_DEPLOYMENT`, Azure endpoint, and Azure key are configured
-- Skips transcription and returns zero segments when neither transcription provider is configured
 
 Option B input fields:
 
@@ -551,29 +553,12 @@ Output:
 }
 ```
 
-Skipped audio transcription output:
-
-```json
-{
-  "segment_count": 0,
-  "first_timestamp": null,
-  "last_timestamp": null
-}
-```
-
 Example with file:
 
 ```bash
 curl -X POST http://localhost:8100/api/episodes/{episode_id}/transcript \
   -F "source_format=txt" \
   -F "file=@seth-dobrin-bt-podcast.txt"
-```
-
-Example with audio:
-
-```bash
-curl -X POST http://localhost:8100/api/episodes/{episode_id}/transcript \
-  -F "file=@episode-audio.mp3"
 ```
 
 Example with pasted content:
@@ -588,7 +573,65 @@ This is the transcript text."
 Errors:
 
 - `400` if neither `file` nor `content` is provided
-- `400` if transcription runs but produces no transcript text or fails
+- `400` if parsing produces no segments
+- `404` if the episode does not exist
+
+### GET `/episodes/{episode_id}/transcripts`
+
+Returns all sentence-level transcript segments for an episode, including speaker labels when transcribed with WhisperX.
+
+Output:
+
+```json
+{
+  "podcast_id": "episode-uuid",
+  "segments": [
+    {
+      "id": "segment-uuid",
+      "speaker": "SPEAKER_00",
+      "start": 125.42,
+      "end": 129.81,
+      "text": "[SPEAKER_00] World models are fundamentally different."
+    },
+    {
+      "id": "segment-uuid",
+      "speaker": "SPEAKER_01",
+      "start": 129.82,
+      "end": 132.55,
+      "text": "[SPEAKER_01] Can you explain why?"
+    }
+  ]
+}
+```
+
+`speaker` is `null` for transcripts not produced by WhisperX diarization.
+
+Errors:
+
+- `404` if the episode does not exist
+
+### GET `/episodes/{episode_id}/transcripts/words`
+
+Returns word-level timestamps grouped by segment. Only populated when `TRANSCRIPTION_PROVIDER=whisperx`. Returns an empty array for Whisper API or file-upload transcripts.
+
+Output:
+
+```json
+[
+  {
+    "segment_id": "segment-uuid",
+    "words": [
+      { "word": "World", "start": 125.42, "end": 125.71 },
+      { "word": "models", "start": 125.72, "end": 126.03 }
+    ]
+  }
+]
+```
+
+Segments with no word-level data are omitted from the response.
+
+Errors:
+
 - `404` if the episode does not exist
 
 ## Analysis

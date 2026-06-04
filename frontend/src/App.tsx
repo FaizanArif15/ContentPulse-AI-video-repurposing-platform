@@ -90,8 +90,11 @@ export default function App() {
   const [selectedClipId, setSelectedClipId] = useState("");
   const [busy, setBusy] = useState("");
   const [analysisEvent, setAnalysisEvent] = useState<AnalysisEvent | null>(null);
+  const [transcriptionEvent, setTranscriptionEvent] = useState<AnalysisEvent | null>(null);
   const analysisEventSourceRef = useRef<EventSource | null>(null);
   const analysisEventStartedAtRef = useRef("");
+  const transcriptionEventSourceRef = useRef<EventSource | null>(null);
+  const transcriptionEventStartedAtRef = useRef("");
   const [contextForm, setContextForm] = useState(emptyContext);
   const [transcriptText, setTranscriptText] = useState("");
   const [transcriptFile, setTranscriptFile] = useState<File | null>(null);
@@ -164,12 +167,17 @@ export default function App() {
   }, [authSession?.access_token, selectedEpisodeId, sectionFilter, statusFilter]);
 
   useEffect(() => {
-    return () => closeAnalysisEventStream();
+    return () => {
+      closeAnalysisEventStream();
+      closeTranscriptionEventStream();
+    };
   }, []);
 
   useEffect(() => {
     closeAnalysisEventStream();
+    closeTranscriptionEventStream();
     setAnalysisEvent(null);
+    setTranscriptionEvent(null);
   }, [selectedEpisodeId]);
 
   const selectedEpisode = useMemo(
@@ -385,7 +393,9 @@ export default function App() {
     setClips([]);
     setSelectedClipId("");
     closeAnalysisEventStream();
+    closeTranscriptionEventStream();
     setAnalysisEvent(null);
+    setTranscriptionEvent(null);
     setBusy("");
   }
 
@@ -395,7 +405,9 @@ export default function App() {
     setSelectedClipId("");
     setEpisodeDetailsOpen(false);
     closeAnalysisEventStream();
+    closeTranscriptionEventStream();
     setAnalysisEvent(null);
+    setTranscriptionEvent(null);
   }
 
   async function run<T>(
@@ -418,6 +430,56 @@ export default function App() {
   function closeAnalysisEventStream() {
     analysisEventSourceRef.current?.close();
     analysisEventSourceRef.current = null;
+  }
+
+  function closeTranscriptionEventStream() {
+    transcriptionEventSourceRef.current?.close();
+    transcriptionEventSourceRef.current = null;
+  }
+
+  function startTranscriptionEventStream(episodeId: string) {
+    const startedAt = new Date().toISOString();
+    transcriptionEventStartedAtRef.current = startedAt;
+    closeTranscriptionEventStream();
+    setTranscriptionEvent({
+      id: Date.now(),
+      episode_id: episodeId,
+      event_type: "transcription.started",
+      message: "Transcription started — this may take a few minutes",
+      level: "info",
+      progress: 5,
+      data: {},
+      created_at: startedAt,
+    });
+
+    const source = new EventSource(api.analysisEventsUrl(episodeId, startedAt));
+    transcriptionEventSourceRef.current = source;
+    source.addEventListener("analysis", (event) => {
+      try {
+        const parsed = JSON.parse(event.data) as AnalysisEvent;
+        if (
+          parsed.episode_id !== episodeId ||
+          !parsed.event_type.startsWith("transcription.") ||
+          isBeforeIsoTime(parsed.created_at, transcriptionEventStartedAtRef.current)
+        ) {
+          return;
+        }
+        setTranscriptionEvent(parsed);
+        if (isTerminalAnalysisEvent(parsed)) {
+          source.close();
+          if (transcriptionEventSourceRef.current === source) {
+            transcriptionEventSourceRef.current = null;
+          }
+        }
+      } catch {
+        // ignore malformed payloads
+      }
+    });
+    source.onerror = () => {
+      if (transcriptionEventSourceRef.current !== source) return;
+      source.close();
+      transcriptionEventSourceRef.current = null;
+    };
   }
 
   function startAnalysisEventStream(episodeId: string) {
@@ -700,12 +762,15 @@ export default function App() {
     event.preventDefault();
     const file = assetType === "audio" ? audioAssetFile : videoAssetFile;
     if (!selectedEpisodeId || !file) return;
+    const episodeId = selectedEpisodeId;
     const form = new FormData();
     form.append("file", file);
     form.append("asset_type", assetType);
-    run(assetType === "audio" ? "Audio" : "Video", () => api.uploadAsset(selectedEpisodeId, form), async () => {
+    run(assetType === "audio" ? "Audio" : "Video", () => api.uploadAsset(episodeId, form), async () => {
       if (assetType === "audio") {
         setAudioAssetFile(null);
+        // Start SSE stream to track WhisperX transcription progress
+        startTranscriptionEventStream(episodeId);
       } else {
         setVideoAssetFile(null);
       }
@@ -1068,6 +1133,7 @@ export default function App() {
             setContextForm={setContextForm}
             transcriptText={transcriptText}
             setTranscriptText={setTranscriptText}
+            transcriptFile={transcriptFile}
             setTranscriptFile={setTranscriptFile}
             audioAssetFile={audioAssetFile}
             setAudioAssetFile={setAudioAssetFile}
@@ -1090,6 +1156,7 @@ export default function App() {
             canUploadDocuments={canUploadDocuments}
             hasMediaAsset={hasMediaAsset}
             visibleAnalysisEvent={visibleAnalysisEvent}
+            transcriptionEvent={transcriptionEvent}
             openEpisodeDetails={openEpisodeDetails}
             exportEpisode={exportEpisode}
             saveContext={saveContext}

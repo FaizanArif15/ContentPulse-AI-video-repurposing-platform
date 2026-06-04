@@ -7,6 +7,7 @@ from app.models.entities import (
     ExportPack,
     RenderedClip,
     TranscriptSegment,
+    TranscriptWord,
     User,
 )
 
@@ -19,5 +20,6 @@ __all__ = [
     "ExportPack",
     "RenderedClip",
     "TranscriptSegment",
+    "TranscriptWord",
     "User",
 ]
