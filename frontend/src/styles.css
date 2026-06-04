@@ -1913,6 +1913,39 @@ label {
   justify-self: start;
 }
 
+.delete-dialog {
+  max-width: 500px;
+}
+
+.delete-dialog-body {
+  background:
+    radial-gradient(circle at 92% 8%, rgba(194, 65, 91, 0.12), transparent 34%),
+    linear-gradient(180deg, #fff, var(--panel-soft));
+  border: 1px solid #fecdd3;
+  border-radius: 8px;
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 14px;
+}
+
+.delete-dialog-body strong {
+  color: var(--ink);
+  display: -webkit-box;
+  font-size: 16px;
+  font-weight: 750;
+  line-height: 1.25;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.delete-dialog-body small {
+  color: var(--danger);
+  font-weight: 650;
+}
+
 .settings-head,
 .settings-actions {
   align-items: center;

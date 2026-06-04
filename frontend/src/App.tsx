@@ -85,6 +85,7 @@ export default function App() {
   const [settingsMessage, setSettingsMessage] = useState("");
   const [settingsTone, setSettingsTone] = useState<"success" | "error">("success");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [episodeDeleteTarget, setEpisodeDeleteTarget] = useState<Episode | null>(null);
   const [episodeDetailsOpen, setEpisodeDetailsOpen] = useState(false);
   const [episodeDetailsBusy, setEpisodeDetailsBusy] = useState(false);
   const [episodeDetailsMessage, setEpisodeDetailsMessage] = useState("");
@@ -433,6 +434,7 @@ export default function App() {
     setSelectedEpisodeId("");
     setClips([]);
     setSelectedClipId("");
+    setEpisodeDeleteTarget(null);
     setEpisodeDetailsOpen(false);
     closeAnalysisEventStream();
     closeTranscriptionEventStream();
@@ -605,15 +607,18 @@ export default function App() {
     );
   }
 
-  async function deleteEpisode(episode: Episode) {
-    const confirmed = window.confirm(
-      `Delete "${episode.title}" from history? This removes its outputs, transcripts, assets, and exports.`
-    );
-    if (!confirmed) return;
+  function deleteEpisode(episode: Episode) {
+    setEpisodeDeleteTarget(episode);
+  }
+
+  async function confirmDeleteEpisode() {
+    if (!episodeDeleteTarget) return;
+    const episode = episodeDeleteTarget;
 
     setBusy("Delete episode");
     try {
       await api.deleteEpisode(episode.id);
+      setEpisodeDeleteTarget(null);
       setEpisodes((current) => {
         const next = current.filter((item) => item.id !== episode.id);
         if (selectedEpisodeId === episode.id) {
@@ -1263,6 +1268,55 @@ export default function App() {
         )}
       </section>
     </main>
+    {episodeDeleteTarget && (
+      <div className="modal-backdrop" role="presentation">
+        <section className="settings-dialog delete-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-episode-title">
+          <div className="settings-head">
+            <div>
+              <span className="eyebrow">
+                <Trash2 size={14} />
+                Episode History
+              </span>
+              <h2 id="delete-episode-title">Delete episode?</h2>
+            </div>
+            <button
+              className="ghost icon-button"
+              type="button"
+              onClick={() => setEpisodeDeleteTarget(null)}
+              disabled={busy === "Delete episode"}
+              aria-label="Close delete confirmation"
+            >
+              <XCircle size={18} />
+            </button>
+          </div>
+
+          <div className="delete-dialog-body">
+            <strong>{episodeDeleteTarget.title}</strong>
+            <small>Outputs, transcripts, assets, and exports will be removed.</small>
+          </div>
+
+          <div className="settings-actions">
+            <button
+              className="ghost"
+              type="button"
+              onClick={() => setEpisodeDeleteTarget(null)}
+              disabled={busy === "Delete episode"}
+            >
+              Cancel
+            </button>
+            <button
+              className="danger"
+              type="button"
+              onClick={confirmDeleteEpisode}
+              disabled={busy === "Delete episode"}
+            >
+              <Trash2 size={16} />
+              {busy === "Delete episode" ? "Deleting" : "Delete"}
+            </button>
+          </div>
+        </section>
+      </div>
+    )}
     {episodeDetailsOpen && selectedEpisode && (
       <div className="modal-backdrop" role="presentation">
         <section className="settings-dialog episode-dialog" role="dialog" aria-modal="true" aria-labelledby="episode-details-title">
