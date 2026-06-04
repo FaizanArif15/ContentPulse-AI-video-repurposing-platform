@@ -1111,10 +1111,11 @@ export default function App() {
               className="sidebar-quick-create"
               onClick={createUntitledEpisode}
               disabled={Boolean(busy)}
-              aria-label="New episode"
-              title="New episode"
+              aria-label="Create new episode"
+              title="Create new episode"
+              data-tooltip="Create new episode"
             >
-              <Sparkles size={18} />
+              <Plus size={22} strokeWidth={3} />
             </button>
           </div>
         ) : (
@@ -1132,6 +1133,7 @@ export default function App() {
             disabled={Boolean(busy)}
             aria-label="Create new episode"
             title="Create new episode"
+            data-tooltip="Create new episode"
           >
             <Plus size={16} />
             <span>Create new episode</span>
