@@ -7,12 +7,14 @@ import {
   FileText,
   FileVideo,
   Filter,
+  KeyRound,
   Layers3,
   Loader2,
   Mic2,
   Play,
   Radio,
   Scissors,
+  Tags,
   Trash2,
   Upload,
   WandSparkles,
@@ -35,7 +37,7 @@ import {
   type EpisodeContextForm,
   type OutputSection
 } from "../lib/workspaceConfig";
-import type { AnalysisEvent, AnalysisPayload, AnalysisSectionKey, Clip, Episode } from "../types";
+import type { AnalysisEvent, AnalysisPayload, AnalysisSectionKey, Clip, Episode, KeywordSuggestionResponse } from "../types";
 import { ThemedDropdown } from "./ThemedDropdown";
 
 type GroupedOutputSection = OutputSection & {
@@ -78,6 +80,10 @@ type EpisodeWorkspaceProps = {
   hasMediaAsset: boolean;
   visibleAnalysisEvent: AnalysisEvent | null;
   transcriptionEvent: AnalysisEvent | null;
+  aiProviderLabel: string;
+  selectedAiProviderConfigured: boolean | null;
+  keywordSuggestions: KeywordSuggestionResponse | null;
+  keywordError: string;
   openEpisodeDetails: () => void;
   exportEpisode: () => void;
   saveContext: (event: FormEvent<HTMLFormElement>) => void;
@@ -95,6 +101,7 @@ type EpisodeWorkspaceProps = {
   analyzeEpisode: () => void;
   setSelectedClipId: (clipId: string) => void;
   setClipStatus: (clip: Clip, status: string) => void;
+  suggestKeywords: (clip: Clip) => void;
   deleteOutput: (clip: Clip) => void;
   renderClip: (clip: Clip) => void;
 };
@@ -135,6 +142,10 @@ export function EpisodeWorkspace({
   hasMediaAsset,
   visibleAnalysisEvent,
   transcriptionEvent,
+  aiProviderLabel,
+  selectedAiProviderConfigured,
+  keywordSuggestions,
+  keywordError,
   openEpisodeDetails,
   exportEpisode,
   saveContext,
@@ -148,6 +159,7 @@ export function EpisodeWorkspace({
   analyzeEpisode,
   setSelectedClipId,
   setClipStatus,
+  suggestKeywords,
   deleteOutput,
   renderClip
 }: EpisodeWorkspaceProps) {
@@ -444,6 +456,25 @@ export function EpisodeWorkspace({
               placeholder="Focus on AI governance, avoid salesy outputs"
             />
           </label>
+          <div
+            className={`provider-status ${
+              selectedAiProviderConfigured === false
+                ? "missing"
+                : selectedAiProviderConfigured
+                  ? "ready"
+                  : "checking"
+            }`}
+          >
+            <KeyRound size={14} />
+            <span>{aiProviderLabel}</span>
+            <small>
+              {selectedAiProviderConfigured === null
+                ? "Checking"
+                : selectedAiProviderConfigured
+                  ? "Configured"
+                  : "Missing key"}
+            </small>
+          </div>
           <button className="analysis-run-button" onClick={analyzeEpisode} disabled={!canAnalyze}>
             <WandSparkles size={16} />
             Run Analysis
@@ -554,6 +585,83 @@ export function EpisodeWorkspace({
                     <small>{item.hashtags.join(" ")}</small>
                   </article>
                 ))}
+              </div>
+
+              <div className="keyword-panel">
+                <div className="keyword-panel-head">
+                  <div className="section-kicker">
+                    <Tags size={15} />
+                    YouTube keywords
+                  </div>
+                  <button
+                    className="secondary"
+                    onClick={() => suggestKeywords(selectedClip)}
+                    disabled={Boolean(busy)}
+                  >
+                    {busy === "Keywords" ? (
+                      <>
+                        <Loader2 size={16} className="spin" />
+                        Suggesting
+                      </>
+                    ) : (
+                      <>
+                        <Tags size={16} />
+                        Suggest
+                      </>
+                    )}
+                  </button>
+                </div>
+                {keywordError && (
+                  <p className="render-error" role="alert">
+                    {keywordError}
+                  </p>
+                )}
+                {keywordSuggestions && (
+                  <div className="keyword-results">
+                    <div className="keyword-source-row">
+                      <span className={`keyword-source ${keywordSuggestions.source}`}>
+                        {keywordSuggestions.source}
+                      </span>
+                      <small>{keywordSuggestions.query}</small>
+                    </div>
+                    {keywordSuggestions.warning && (
+                      <div className="status-line warning">{keywordSuggestions.warning}</div>
+                    )}
+                    <div className="keyword-groups">
+                      <div>
+                        <strong>SEO keywords</strong>
+                        <div className="keyword-chip-grid">
+                          {keywordSuggestions.seo_keywords.map((item) => (
+                            <span key={item.term} className="keyword-chip" title={item.reason}>
+                              {item.term}
+                              <small>{Math.round(item.score * 100)}%</small>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <strong>YouTube tags</strong>
+                        <div className="keyword-chip-grid compact">
+                          {keywordSuggestions.youtube_tags.map((tag) => (
+                            <span key={tag} className="keyword-chip secondary-chip">
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <strong>Hashtags</strong>
+                        <div className="keyword-chip-grid compact">
+                          {keywordSuggestions.hashtags.map((tag) => (
+                            <span key={tag} className="keyword-chip hashtag-chip">
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="render-options">
