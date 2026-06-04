@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from loguru import logger
 from sqlalchemy import delete, func, select
@@ -21,6 +21,7 @@ from app.models import (
     ExportPack,
     RenderedClip,
     TranscriptSegment,
+    TranscriptWord,
     User,
 )
 from app.models.entities import utcnow
@@ -47,12 +48,20 @@ from app.schemas.api import (
     KeywordSuggestionRequest,
     KeywordSuggestionResponse,
     RenderRequest,
+    TranscriptSegmentRead,
+    TranscriptSegmentsResponse,
     TranscriptUploadResult,
+    TranscriptWordRead,
+    TranscriptWordsResponse,
 )
 from app.core.config import get_settings
 from app.services.ai_clients import effective_chat_provider, provider_status
 from app.services.analysis import SUPPORTING_DOCUMENT_ASSET_TYPES, analyze_episode
-from app.services.analysis_events import analysis_event_stream, publish_analysis_event
+from app.services.analysis_events import (
+    analysis_event_stream,
+    publish_analysis_event,
+    publish_transcription_event,
+)
 from app.services.audio_transcription import (
     AudioTranscriptionUnavailable,
     is_transcribable_upload,
@@ -415,6 +424,7 @@ async def upsert_context(
 async def upload_asset(
     episode_id: str,
     request: Request,
+    background_tasks: BackgroundTasks,
     asset_type: str = Form(...),
     file: UploadFile = File(...),
     session: AsyncSession = Depends(get_session),
@@ -454,7 +464,121 @@ async def upload_asset(
         asset.filename,
         bool(extracted_text),
     )
+
+    # Kick off WhisperX transcription in the background for audio uploads
+    if asset_type == "audio" and is_transcribable_upload(file.filename, file.content_type):
+        logger.info(
+            "Scheduling background WhisperX transcription episode_id={} path={}",
+            episode_id,
+            path,
+        )
+        background_tasks.add_task(
+            _transcribe_audio_background,
+            episode_id=episode_id,
+            path=path,
+            content_type=file.content_type,
+        )
+
     return _asset_read(asset)
+
+
+async def _transcribe_audio_background(
+    episode_id: str, path: Path, content_type: str | None
+) -> None:
+    """Background task: run WhisperX on an uploaded audio asset and save segments + words to DB."""
+    from app.db.session import AsyncSessionLocal
+
+    logger.info("Background transcription started episode_id={} path={}", episode_id, path)
+    await publish_transcription_event(
+        episode_id,
+        "transcription.started",
+        "Audio transcription started",
+        progress=5,
+        data={"filename": path.name},
+    )
+    try:
+        parsed, parsed_words = await transcribe_audio_file(path, content_type)
+    except AudioTranscriptionUnavailable as exc:
+        logger.warning("Background transcription unavailable episode_id={} reason={}", episode_id, exc)
+        await publish_transcription_event(
+            episode_id, "transcription.error",
+            f"Transcription unavailable: {exc}", level="error", progress=0,
+        )
+        return
+    except Exception as exc:
+        logger.exception("Background transcription failed episode_id={} error={}", episode_id, exc)
+        await publish_transcription_event(
+            episode_id, "transcription.error",
+            f"Transcription failed: {exc}", level="error", progress=0,
+        )
+        return
+
+    if not parsed:
+        logger.warning("Background transcription produced no segments episode_id={}", episode_id)
+        await publish_transcription_event(
+            episode_id, "transcription.error",
+            "Transcription produced no text", level="error", progress=0,
+        )
+        return
+
+    await publish_transcription_event(
+        episode_id,
+        "transcription.processing",
+        f"Transcription complete — saving {len(parsed)} segments",
+        progress=85,
+        data={"segment_count": len(parsed), "word_count": len(parsed_words) if parsed_words else 0},
+    )
+
+    # Persist segments and words using a fresh DB session
+    async with AsyncSessionLocal() as session:
+        await session.execute(delete(TranscriptWord).where(TranscriptWord.episode_id == episode_id))
+        await session.execute(delete(TranscriptSegment).where(TranscriptSegment.episode_id == episode_id))
+
+        segment_records: list[TranscriptSegment] = []
+        for segment in parsed:
+            record = TranscriptSegment(
+                episode_id=episode_id,
+                start_seconds=segment.start_seconds,
+                end_seconds=segment.end_seconds,
+                text=segment.text,
+                speaker=getattr(segment, "speaker", None),
+            )
+            session.add(record)
+            segment_records.append(record)
+        await session.flush()
+
+        if parsed_words:
+            for pw in parsed_words:
+                seg_id = segment_records[pw.segment_index].id if pw.segment_index < len(segment_records) else None
+                session.add(
+                    TranscriptWord(
+                        episode_id=episode_id,
+                        segment_id=seg_id,
+                        word=pw.word,
+                        start_seconds=pw.start_seconds,
+                        end_seconds=pw.end_seconds,
+                    )
+                )
+        await session.commit()
+
+    logger.info(
+        "Background transcription saved episode_id={} segments={} words={}",
+        episode_id,
+        len(parsed),
+        len(parsed_words) if parsed_words else 0,
+    )
+    await publish_transcription_event(
+        episode_id,
+        "transcription.completed",
+        f"Transcription saved — {len(parsed)} segments, {len(parsed_words) if parsed_words else 0} words",
+        progress=100,
+        data={
+            "segment_count": len(parsed),
+            "word_count": len(parsed_words) if parsed_words else 0,
+            "first_timestamp": parsed[0].start_seconds if parsed else None,
+            "last_timestamp": parsed[-1].end_seconds if parsed else None,
+        },
+    )
 
 
 @router.post("/episodes/{episode_id}/transcript", response_model=TranscriptUploadResult)
@@ -482,7 +606,7 @@ async def upload_transcript(
             )
             session.add(audio_asset)
             try:
-                parsed = await transcribe_audio_file(path, file.content_type)
+                parsed, parsed_words = await transcribe_audio_file(path, file.content_type)
             except AudioTranscriptionUnavailable as exc:
                 logger.info("Audio transcription skipped episode_id={} reason={}", episode_id, exc)
                 await session.commit()
@@ -503,10 +627,11 @@ async def upload_transcript(
                 )
             source_format = "audio"
             logger.info(
-                "Audio transcript parsed episode_id={} filename={} segment_count={}",
+                "Audio transcript parsed episode_id={} filename={} segment_count={} word_count={}",
                 episode_id,
                 file.filename,
                 len(parsed),
+                len(parsed_words) if parsed_words else 0,
             )
         elif file_suffix in {".pdf", ".docx"}:
             path, extracted_text = await save_upload(episode_id, file, "transcript_source")
@@ -527,6 +652,7 @@ async def upload_transcript(
             )
             source_format = file_suffix.lstrip(".") or source_format
             parsed = parse_transcript(extracted_text, source_format)
+            parsed_words = None
             logger.info(
                 "Transcript document parsed episode_id={} filename={} segment_count={}",
                 episode_id,
@@ -543,29 +669,88 @@ async def upload_transcript(
                 source_format,
             )
             parsed = parse_transcript(raw, source_format)
+            parsed_words = None
     elif content:
         raw = content
         logger.info("Transcript content received episode_id={} source_format={}", episode_id, source_format)
         parsed = parse_transcript(raw, source_format)
+        parsed_words = None
     else:
         logger.warning("Transcript upload missing content episode_id={}", episode_id)
         raise HTTPException(status_code=400, detail="Provide transcript content or file")
 
+    # Clear old segments and words
+    logger.info("Clearing old transcript data episode_id={}", episode_id)
+    await session.execute(delete(TranscriptWord).where(TranscriptWord.episode_id == episode_id))
     await session.execute(delete(TranscriptSegment).where(TranscriptSegment.episode_id == episode_id))
+
+    # Save segments and capture their DB ids for word association
+    segment_records: list[TranscriptSegment] = []
     for segment in parsed:
-            session.add(
-                TranscriptSegment(
-                    episode_id=episode_id,
-                    start_seconds=segment.start_seconds,
-                    end_seconds=segment.end_seconds,
-                    text=segment.text,
-            )
+        record = TranscriptSegment(
+            episode_id=episode_id,
+            start_seconds=segment.start_seconds,
+            end_seconds=segment.end_seconds,
+            text=segment.text,
+            speaker=getattr(segment, "speaker", None),
         )
+        session.add(record)
+        segment_records.append(record)
+    await session.flush()  # populate record.id before linking words
+    logger.info(
+        "Transcript segments flushed episode_id={} count={} first_id={} last_id={}",
+        episode_id,
+        len(segment_records),
+        segment_records[0].id if segment_records else None,
+        segment_records[-1].id if segment_records else None,
+    )
+
+    # Save word-level data when available (WhisperX path)
+    word_count = 0
+    orphan_word_count = 0
+    if parsed_words:
+        logger.info(
+            "Saving word-level transcript episode_id={} word_count={}",
+            episode_id,
+            len(parsed_words),
+        )
+        for pw in parsed_words:
+            if pw.segment_index < len(segment_records):
+                seg_id = segment_records[pw.segment_index].id
+            else:
+                seg_id = None
+                orphan_word_count += 1
+                logger.warning(
+                    "Word has out-of-range segment_index={} max_index={} word={!r} — saving without segment link",
+                    pw.segment_index,
+                    len(segment_records) - 1,
+                    pw.word,
+                )
+            session.add(
+                TranscriptWord(
+                    episode_id=episode_id,
+                    segment_id=seg_id,
+                    word=pw.word,
+                    start_seconds=pw.start_seconds,
+                    end_seconds=pw.end_seconds,
+                )
+            )
+            word_count += 1
+    else:
+        logger.info(
+            "No word-level data for this transcript episode_id={} source_format={}",
+            episode_id,
+            source_format,
+        )
+
     await session.commit()
     logger.info(
-        "Transcript saved episode_id={} segment_count={} first_timestamp={} last_timestamp={}",
+        "Transcript saved episode_id={} segment_count={} word_count={} orphan_words={} "
+        "first_timestamp={} last_timestamp={}",
         episode_id,
         len(parsed),
+        word_count,
+        orphan_word_count,
         parsed[0].start_seconds if parsed else None,
         parsed[-1].end_seconds if parsed else None,
     )
@@ -574,6 +759,74 @@ async def upload_transcript(
         first_timestamp=parsed[0].start_seconds if parsed else None,
         last_timestamp=parsed[-1].end_seconds if parsed else None,
     )
+
+
+@router.get("/episodes/{episode_id}/transcripts", response_model=TranscriptSegmentsResponse)
+async def get_transcripts(
+    episode_id: str,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+) -> TranscriptSegmentsResponse:
+    if await _get_owned_episode(session, episode_id, _current_owner_user_id(request)) is None:
+        raise HTTPException(status_code=404, detail="Episode not found")
+    result = await session.execute(
+        select(TranscriptSegment)
+        .where(TranscriptSegment.episode_id == episode_id)
+        .order_by(TranscriptSegment.start_seconds)
+    )
+    segments = list(result.scalars())
+    return TranscriptSegmentsResponse(
+        podcast_id=episode_id,
+        segments=[
+            TranscriptSegmentRead(
+                id=seg.id,
+                speaker=seg.speaker,
+                start=seg.start_seconds,
+                end=seg.end_seconds,
+                text=seg.text,
+            )
+            for seg in segments
+        ],
+    )
+
+
+@router.get("/episodes/{episode_id}/transcripts/words", response_model=list[TranscriptWordsResponse])
+async def get_transcript_words(
+    episode_id: str,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+) -> list[TranscriptWordsResponse]:
+    if await _get_owned_episode(session, episode_id, _current_owner_user_id(request)) is None:
+        raise HTTPException(status_code=404, detail="Episode not found")
+
+    # Load segments ordered by time, with their words
+    seg_result = await session.execute(
+        select(TranscriptSegment)
+        .where(TranscriptSegment.episode_id == episode_id)
+        .options(selectinload(TranscriptSegment.words))
+        .order_by(TranscriptSegment.start_seconds)
+    )
+    segments = list(seg_result.scalars())
+
+    responses: list[TranscriptWordsResponse] = []
+    for seg in segments:
+        ordered_words = sorted(seg.words, key=lambda w: w.start_seconds)
+        if not ordered_words:
+            continue
+        responses.append(
+            TranscriptWordsResponse(
+                segment_id=seg.id,
+                words=[
+                    TranscriptWordRead(
+                        word=w.word,
+                        start=w.start_seconds,
+                        end=w.end_seconds,
+                    )
+                    for w in ordered_words
+                ],
+            )
+        )
+    return responses
 
 
 @router.post("/episodes/{episode_id}/analyze", response_model=AnalysisResultRead)

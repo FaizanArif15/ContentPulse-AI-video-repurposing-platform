@@ -226,6 +226,30 @@ class TranscriptUploadResult(BaseModel):
     last_timestamp: float | None
 
 
+class TranscriptSegmentRead(BaseModel):
+    id: str
+    speaker: str | None
+    start: float
+    end: float
+    text: str
+
+
+class TranscriptSegmentsResponse(BaseModel):
+    podcast_id: str
+    segments: list[TranscriptSegmentRead]
+
+
+class TranscriptWordRead(BaseModel):
+    word: str
+    start: float
+    end: float
+
+
+class TranscriptWordsResponse(BaseModel):
+    segment_id: str
+    words: list[TranscriptWordRead]
+
+
 class AnalysisResultRead(BaseModel):
     episode_id: str
     status: str

@@ -66,6 +66,26 @@ async def publish_analysis_event(
     return event
 
 
+async def publish_transcription_event(
+    episode_id: str,
+    event_type: str,
+    message: str,
+    *,
+    level: str = "info",
+    progress: int | None = None,
+    data: dict[str, Any] | None = None,
+) -> AnalysisEvent:
+    """Publish a transcription progress event — reuses the same queue/history as analysis events."""
+    return await publish_analysis_event(
+        episode_id,
+        event_type,
+        message,
+        level=level,
+        progress=progress,
+        data=data,
+    )
+
+
 async def analysis_event_stream(
     episode_id: str, request: Request, since: str | None = None
 ) -> AsyncIterator[str]:
