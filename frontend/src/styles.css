@@ -1088,13 +1088,37 @@ label {
   display: grid;
   gap: 8px;
   overflow: auto;
-  padding-right: 2px;
+  padding-right: 4px;
+  scrollbar-color: rgba(166, 116, 255, 0.62) rgba(255, 255, 255, 0.06);
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
 }
 
 .sidebar-history .episode-list {
   align-content: start;
   flex: 1;
   min-height: 0;
+}
+
+.episode-list::-webkit-scrollbar {
+  width: 8px;
+}
+
+.episode-list::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 999px;
+}
+
+.episode-list::-webkit-scrollbar-thumb {
+  background:
+    linear-gradient(180deg, rgba(190, 162, 255, 0.86), rgba(102, 39, 214, 0.84));
+  border: 2px solid rgba(19, 6, 36, 0.9);
+  border-radius: 999px;
+}
+
+.episode-list::-webkit-scrollbar-thumb:hover {
+  background:
+    linear-gradient(180deg, rgba(216, 198, 255, 0.96), rgba(138, 77, 255, 0.94));
 }
 
 .sidebar-empty {
