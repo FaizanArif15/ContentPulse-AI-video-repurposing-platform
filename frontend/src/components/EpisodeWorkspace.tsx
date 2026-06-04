@@ -52,6 +52,7 @@ type EpisodeWorkspaceProps = {
   groupedOutputs: GroupedOutputSection[];
   approvedCount: number;
   rejectedCount: number;
+  showOutputReview: boolean;
   episodeTitle: string;
   setEpisodeTitle: Dispatch<SetStateAction<string>>;
   contextForm: EpisodeContextForm;
@@ -116,6 +117,7 @@ export function EpisodeWorkspace({
   groupedOutputs,
   approvedCount,
   rejectedCount,
+  showOutputReview,
   episodeTitle,
   setEpisodeTitle,
   contextForm,
@@ -201,22 +203,25 @@ export function EpisodeWorkspace({
         </div>
       </header>
 
-      <section className="metrics-strip" aria-label="Output metrics">
-        <div>
-          <span>{clips.length}</span>
-          <small>Total outputs</small>
-        </div>
-        <div>
-          <span>{approvedCount}</span>
-          <small>Approved</small>
-        </div>
-        <div>
-          <span>{rejectedCount}</span>
-          <small>Rejected</small>
-        </div>
-      </section>
+      {showOutputReview && (
+        <section className="metrics-strip" aria-label="Output metrics">
+          <div>
+            <span>{clips.length}</span>
+            <small>Total outputs</small>
+          </div>
+          <div>
+            <span>{approvedCount}</span>
+            <small>Approved</small>
+          </div>
+          <div>
+            <span>{rejectedCount}</span>
+            <small>Rejected</small>
+          </div>
+        </section>
+      )}
 
       <div className="grid-layout">
+        {!showOutputReview && (
         <section className="panel intake" id="intake">
           <div className="panel-title">
             <Upload size={18} />
@@ -389,6 +394,7 @@ export function EpisodeWorkspace({
             </button>
           </form>
         </section>
+        )}
 
         <section className="panel controls" id="instructions">
           <div className="panel-title">
@@ -508,6 +514,7 @@ export function EpisodeWorkspace({
           )}
         </section>
 
+        {showOutputReview && (
         <section className="panel board" id="board">
           <div className="board-head">
             <div className="panel-title">
@@ -570,7 +577,9 @@ export function EpisodeWorkspace({
             {!clips.length && <div className="empty">No outputs yet</div>}
           </div>
         </section>
+        )}
 
+        {showOutputReview && (
         <section className="panel detail">
           {selectedClip ? (
             <>
@@ -783,6 +792,7 @@ export function EpisodeWorkspace({
             <div className="empty">Select an output</div>
           )}
         </section>
+        )}
       </div>
     </>
   );

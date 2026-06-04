@@ -99,6 +99,7 @@ export default function App() {
   const [loggingIn, setLoggingIn] = useState(false);
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [selectedEpisodeId, setSelectedEpisodeId] = useState("");
+  const [outputReviewEpisodeIds, setOutputReviewEpisodeIds] = useState<Set<string>>(() => new Set());
   const [clips, setClips] = useState<Clip[]>([]);
   const [selectedClipId, setSelectedClipId] = useState("");
   const [busy, setBusy] = useState("");
@@ -264,6 +265,10 @@ export default function App() {
   const canUploadDocuments = Boolean(selectedEpisodeId && !busy && documentFiles.length);
   const visibleAnalysisEvent = analysisEvent?.episode_id === selectedEpisodeId ? analysisEvent : null;
   const hasActiveEpisode = Boolean(selectedEpisode);
+  const showOutputReview = Boolean(
+    selectedEpisodeId &&
+      (outputReviewEpisodeIds.has(selectedEpisodeId) || (selectedEpisode?.clip_count ?? 0) > 0)
+  );
 
   async function login(event: FormEvent) {
     event.preventDefault();
@@ -619,6 +624,11 @@ export default function App() {
     try {
       await api.deleteEpisode(episode.id);
       setEpisodeDeleteTarget(null);
+      setOutputReviewEpisodeIds((current) => {
+        const next = new Set(current);
+        next.delete(episode.id);
+        return next;
+      });
       setEpisodes((current) => {
         const next = current.filter((item) => item.id !== episode.id);
         if (selectedEpisodeId === episode.id) {
@@ -849,6 +859,7 @@ export default function App() {
   async function analyzeEpisode() {
     if (!selectedEpisodeId || !transcriptReady || !hasSelectedOutputSection) return;
     const episodeId = selectedEpisodeId;
+    setOutputReviewEpisodeIds((current) => new Set(current).add(episodeId));
     startAnalysisEventStream(episodeId);
     setBusy("Analysis");
     try {
@@ -1214,6 +1225,7 @@ export default function App() {
             groupedOutputs={groupedOutputs}
             approvedCount={approvedCount}
             rejectedCount={rejectedCount}
+            showOutputReview={showOutputReview}
             episodeTitle={episodeTitleForm}
             setEpisodeTitle={setEpisodeTitleForm}
             contextForm={contextForm}
