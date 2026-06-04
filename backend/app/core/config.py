@@ -20,8 +20,7 @@ class Settings(BaseSettings):
     storage_root: Path = Path("./storage")
     ai_provider: str = Field(default="azure_openai", validation_alias=AliasChoices("AI_PROVIDER", "OPENAI_PROVIDER"))
     openai_api_key: str | None = None
-    openai_model: str = "gpt-4.1-mini"
-    openai_transcription_model: str = "whisper-1"
+    openai_model: str | None = None
     azure_openai_endpoint: str | None = None
     azure_openai_api_key: str | None = None
     azure_openai_api_version: str | None = "2025-03-01-preview"
@@ -86,11 +85,6 @@ class Settings(BaseSettings):
         if normalized == "openai":
             return "openai"
         return "azure_openai"
-
-    @field_validator("openai_transcription_model")
-    @classmethod
-    def normalize_openai_transcription_model(cls, value: str) -> str:
-        return value.strip() or "whisper-1"
 
     @field_validator("storage_root")
     @classmethod

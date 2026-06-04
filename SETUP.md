@@ -34,15 +34,13 @@ Replace the password and session secret for any shared environment. New users ca
 
 Episode history is scoped per user. After sign in, a user only sees and operates on episodes they own; direct links to another user's episodes, clips, renders, or exports return `404`. Use the settings button in the user profile area to update display name, username, or password. New episodes can start as untitled workspaces, then be renamed from Episode details or titled automatically from available context after analysis.
 
-Azure OpenAI is the default provider:
+Azure OpenAI is the default:
 
 ```bash
-AI_PROVIDER=azure_openai
 AZURE_OPENAI_ENDPOINT=https://your-resource.openai.azure.com/
 AZURE_OPENAI_API_KEY=your-azure-key
 AZURE_OPENAI_API_VERSION=2025-03-01-preview
 AZURE_OPENAI_CHAT_DEPLOYMENT=your-chat-deployment-name
-AZURE_OPENAI_TRANSCRIPTION_DEPLOYMENT=your-whisper-or-transcription-deployment-name
 AZURE_OPENAI_EMBEDDING_DEPLOYMENT=text-embedding-3-large
 ```
 
@@ -55,7 +53,7 @@ AZURE_API_VERSION=
 AZURE_DEPLOYMENT=
 ```
 
-To use standard OpenAI temporarily or locally instead:
+To use standard OpenAI instead:
 
 ```bash
 AI_PROVIDER=openai
@@ -69,7 +67,6 @@ Audio transcription provider is controlled by `TRANSCRIPTION_PROVIDER`. The defa
 WhisperX settings:
 
 ```bash
-TRANSCRIPTION_PROVIDER=whisperx
 WHISPERX_MODEL=base          # tiny | base | small | medium | large-v2
 WHISPERX_DEVICE=cpu          # cpu | cuda
 WHISPERX_COMPUTE_TYPE=float32
@@ -78,9 +75,16 @@ WHISPERX_DIARIZE=false       # true requires HUGGINGFACE_TOKEN
 HUGGINGFACE_TOKEN=hf_...     # required only when WHISPERX_DIARIZE=true
 ```
 
-When `TRANSCRIPTION_PROVIDER=whisper_api`, standard OpenAI Whisper is used when `OPENAI_API_KEY` is set, falling back to Azure transcription when `AZURE_OPENAI_TRANSCRIPTION_DEPLOYMENT` is configured. If neither is set, the audio asset is saved and transcription is skipped without replacing any existing transcript.
+If WhisperX is not installed or fails, a `transcription.error` event is sent over SSE with the reason. The audio asset is still saved so transcription can be retried after installing WhisperX.
 
-WhisperX must be installed in the backend virtualenv. For local development:
+WhisperX is declared in `backend/pyproject.toml`. For local development, refresh the backend virtualenv after pulling dependency changes:
+
+```bash
+cd backend
+uv sync
+```
+
+If your environment still does not have WhisperX, install it explicitly:
 
 ```bash
 cd backend
@@ -93,16 +97,6 @@ uv pip install whisperx
 WhisperX model weights are downloaded on first use and cached in `~/.cache/whisper/` and `~/.cache/huggingface/`. The base model is approximately 145 MB. The first transcription run will also download the wav2vec2 alignment model (~100 MB).
 
 Analysis runs use provider-backed section-specialist LLM agents. Each enabled section receives the transcript, context, supporting documents, and section settings, then selects clips directly from that material. Provider errors or unusable LLM output fail the analysis and surface through the API/event stream.
-
-YouTube keyword suggestions are available from each generated output. Leave `YOUTUBE_API_KEY` blank while reviewing the UI; the backend will return deterministic mock suggestions. Add a YouTube Data API v3 key later to enable live related-video keyword scoring:
-
-```bash
-YOUTUBE_API_KEY=
-YOUTUBE_REGION_CODE=US
-YOUTUBE_RELEVANCE_LANGUAGE=en
-YOUTUBE_SEARCH_DAYS=90
-YOUTUBE_REQUEST_TIMEOUT_SECONDS=15
-```
 
 Local Langfuse observability is configured by default for Docker:
 
@@ -162,7 +156,7 @@ Services:
 Use `http://localhost:6173` in your browser. In the current setup, the frontend container,
 host port, and Vite logs all use `6173`.
 
-Database table details are documented in [DATABASE_TABLES.md](DATABASE_TABLES.md).
+Database table details are documented in [DATABASE_TABLES.md](DATABASE_TABLES.md), with a visual schema in [DATABASE_ERD.html](DATABASE_ERD.html).
 
 The backend container automatically runs:
 
@@ -185,7 +179,7 @@ Use these pgAdmin connection values for the main AURORA PRISM app database:
 | Username | `aurora` |
 | Password | `aurora` |
 
-The app uses PostgreSQL and currently has 10 application tables. See [DATABASE_TABLES.md](DATABASE_TABLES.md) for the full table list, columns, relationships, and indexes.
+The app uses PostgreSQL and currently has 11 application tables. See [DATABASE_TABLES.md](DATABASE_TABLES.md) for the full table list, columns, relationships, and indexes.
 
 ## 3. Seed The Demo Episode
 
@@ -403,9 +397,7 @@ AZURE_API_KEY=...
 AZURE_DEPLOYMENT=...
 ```
 
-If audio transcription is skipped, check `TRANSCRIPTION_PROVIDER` in `.env`:
-- For WhisperX: ensure `TRANSCRIPTION_PROVIDER=whisperx` and that `whisperx` is installed (`uv add whisperx`).
-- For Whisper API: set `OPENAI_API_KEY` to enable OpenAI Whisper, or set `AZURE_OPENAI_TRANSCRIPTION_DEPLOYMENT` with the Azure endpoint and key.
+If audio transcription fails, check the SSE event stream for a `transcription.error` event with the reason. WhisperX is the only audio transcription engine — ensure dependencies are synced (`uv sync`) and that `WHISPERX_MODEL`, `WHISPERX_DEVICE`, and `WHISPERX_LANGUAGE` are set correctly in `.env`.
 
 To verify WhisperX works locally:
 

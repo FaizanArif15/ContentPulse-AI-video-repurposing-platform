@@ -8,6 +8,7 @@ from app.models.entities import (
     RenderedClip,
     TranscriptSegment,
     TranscriptWord,
+    WhisperxSegment,
     User,
 )
 
@@ -21,5 +22,6 @@ __all__ = [
     "RenderedClip",
     "TranscriptSegment",
     "TranscriptWord",
+    "WhisperxSegment",
     "User",
 ]

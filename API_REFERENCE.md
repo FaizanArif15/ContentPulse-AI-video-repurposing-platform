@@ -12,7 +12,7 @@ Interactive OpenAPI docs:
 http://localhost:8100/docs
 ```
 
-Database schema and table details are documented in [DATABASE_TABLES.md](DATABASE_TABLES.md).
+Database schema and table details are documented in [DATABASE_TABLES.md](DATABASE_TABLES.md). A visual ERD is available in [DATABASE_ERD.html](DATABASE_ERD.html).
 
 Authentication is enabled by default. Call `POST /auth/login` and send the returned bearer token as:
 
@@ -29,7 +29,9 @@ Username: admin
 Password: aurora-admin
 ```
 
-All endpoints return JSON unless the endpoint name says `download`.
+All endpoints return JSON unless the endpoint name says `download` or `stream`.
+
+Streaming and download URLs can also accept `?token=<access_token>` because browsers cannot attach custom authorization headers to every media element or file navigation request.
 
 ## Authentication
 
@@ -154,6 +156,8 @@ AI providers:
 ["azure_openai", "openai"]
 ```
 
+Provider selection is OpenAI-first when both `OPENAI_API_KEY` and `OPENAI_MODEL` are configured. Otherwise the backend falls back to Azure OpenAI when its endpoint, API key, and chat deployment are configured. The `ai_provider` request field remains a provider hint and compatibility control.
+
 ## Response Models
 
 ### EpisodeRead
@@ -164,6 +168,7 @@ AI providers:
   "title": "Episode title",
   "recording_date": "2024-11-25",
   "status": "draft",
+  "media_analysis_status": "none",
   "context": {
     "guest_name": "Dr. Seth Dobrin",
     "guest_role": "Founder and CEO",
@@ -303,6 +308,7 @@ Output:
     "title": "Episode title",
     "recording_date": "2024-11-25",
     "status": "analyzed",
+    "media_analysis_status": "completed",
     "context": {
       "guest_name": "Guest name",
       "guest_role": "Guest role",
@@ -385,7 +391,7 @@ Errors:
 
 ### POST `/episodes/{episode_id}/auto-title`
 
-Generates and saves a concise episode title from the episode metadata, context, and transcript excerpt. The frontend uses this endpoint from Episode details and automatically after analysis when the episode is still named `Untitled episode`. If the configured LLM provider is unavailable, the API falls back to a local title heuristic.
+Generates and saves a concise episode title (up to 50 words) from episode metadata, context, and a short transcript excerpt. No supporting documents are sent to the LLM. The frontend uses this endpoint from Episode details and automatically after analysis when the episode is still named `Untitled episode`. If the LLM provider is unavailable, the API falls back to a local title heuristic.
 
 Path params:
 
@@ -466,7 +472,9 @@ Errors:
 
 ### POST `/episodes/{episode_id}/assets`
 
-Uploads a media file, document, image, or brand reference. When `asset_type=audio` and the file is a supported audio format, WhisperX transcription starts automatically as a background task after the upload returns. Progress is streamed via the analysis-events SSE endpoint using `transcription.*` event types.
+Uploads a media file, document, image, or brand reference. When `asset_type=audio` and the file is a supported audio format, WhisperX transcription starts automatically as a background task after the upload returns. Progress and errors are streamed via the analysis-events SSE endpoint using `transcription.*` event types. If WhisperX is not installed, a `transcription.error` event is emitted with the reason.
+
+Background WhisperX output is stored in `whisperx_segments` and `transcript_words`. Pasted or uploaded text transcripts use the separate `transcript_segments` table.
 
 Content type:
 
@@ -520,7 +528,7 @@ Errors:
 
 ### POST `/episodes/{episode_id}/transcript`
 
-Uploads or pastes a text-based transcript source. Existing transcript segments for the episode are replaced after parsing. Use `POST /assets` with `asset_type=audio` for audio files — that triggers WhisperX automatically.
+Uploads or pastes a transcript source. Existing parsed transcript segments for the episode are replaced after parsing. Use `POST /assets` with `asset_type=audio` for the normal app audio flow — that triggers background WhisperX transcription automatically.
 
 Content type:
 
@@ -537,6 +545,8 @@ Supported transcript document files:
 
 - `txt`, `md`, `vtt`, `srt`, `csv`, `pdf`, `docx`
 - PDF/DOCX transcript files are stored as `transcript_source` assets and parsed into transcript segments
+
+Transcribable audio/video files submitted to this endpoint are accepted and transcribed synchronously, but the UI uses the background `/assets` upload path for audio.
 
 Option B input fields:
 
@@ -578,7 +588,7 @@ Errors:
 
 ### GET `/episodes/{episode_id}/transcripts`
 
-Returns all sentence-level transcript segments for an episode, including speaker labels when transcribed with WhisperX.
+Returns parsed `transcript_segments` rows for an episode. These are created by pasted or uploaded transcript sources, and by the synchronous audio path on `POST /transcript`. Background `asset_type=audio` WhisperX uploads are stored in `whisperx_segments` for analysis and word-timestamp lookup.
 
 Output:
 
@@ -588,23 +598,23 @@ Output:
   "segments": [
     {
       "id": "segment-uuid",
-      "speaker": "SPEAKER_00",
+      "speaker": null,
       "start": 125.42,
       "end": 129.81,
-      "text": "[SPEAKER_00] World models are fundamentally different."
+      "text": "World models are fundamentally different."
     },
     {
       "id": "segment-uuid",
-      "speaker": "SPEAKER_01",
+      "speaker": null,
       "start": 129.82,
       "end": 132.55,
-      "text": "[SPEAKER_01] Can you explain why?"
+      "text": "Can you explain why?"
     }
   ]
 }
 ```
 
-`speaker` is `null` for transcripts not produced by WhisperX diarization.
+`speaker` is normally `null` for text transcript sources. When a transcript source supplies speaker labels, the label may also be present in the segment text.
 
 Errors:
 
@@ -612,7 +622,7 @@ Errors:
 
 ### GET `/episodes/{episode_id}/transcripts/words`
 
-Returns word-level timestamps grouped by segment. Only populated when `TRANSCRIPTION_PROVIDER=whisperx`. Returns an empty array for Whisper API or file-upload transcripts.
+Returns WhisperX word-level timestamps grouped by `whisperx_segments` row. Returns an empty array for text transcript uploads or WhisperX runs that did not produce aligned words.
 
 Output:
 
@@ -629,6 +639,8 @@ Output:
 ```
 
 Segments with no word-level data are omitted from the response.
+
+In this response, `segment_id` is the parent `whisperx_segments.id`.
 
 Errors:
 
@@ -662,7 +674,7 @@ Input JSON:
 
 Field notes:
 
-- `ai_provider`: defaults to `azure_openai`; section analysis uses Azure OpenAI
+- `ai_provider`: hint for which provider to prefer; the backend applies OpenAI-first logic automatically (uses OpenAI when `OPENAI_API_KEY` + `OPENAI_MODEL` are set, otherwise falls back to Azure OpenAI)
 - `sections`: enabled output sections, per-section target counts, and optional per-section duration ranges
 - `sections.*.duration_min_seconds` and `sections.*.duration_max_seconds`: custom timing for that section, in seconds
 - `target_count`: 1 to 10 per section; defaults to 3
@@ -689,7 +701,40 @@ Output:
 
 Errors:
 
-- `400` if transcript is missing or the episode does not exist
+- `400` if transcript input is missing, an enabled section cannot produce usable LLM output, or provider configuration fails
+- `404` if the episode does not exist or does not belong to the authenticated user
+
+### GET `/episodes/{episode_id}/analysis-events`
+
+Streams Server-Sent Events for analysis progress and background WhisperX transcription progress.
+
+Query params:
+
+- `since`: optional event id cursor. When supplied, the stream starts after that id.
+
+Event payload shape:
+
+```json
+{
+  "id": 42,
+  "episode_id": "episode-uuid",
+  "event_type": "analysis.completed",
+  "message": "Analysis completed with 12 outputs",
+  "level": "success",
+  "progress": 100,
+  "data": { "generated_clip_count": 12 },
+  "created_at": "2026-06-04T10:22:00Z"
+}
+```
+
+Common event prefixes:
+
+- `analysis.*`: analysis request, input loading, section specialists, saving, completion, or failure
+- `transcription.*`: background WhisperX start, processing, completion, or failure
+
+Errors:
+
+- `404` if the episode does not exist or does not belong to the authenticated user
 
 ## Clips
 
@@ -820,6 +865,27 @@ Errors:
 
 - `404` if the clip does not exist
 
+### DELETE `/clips/{clip_id}`
+
+Deletes one owned clip recommendation and its metadata/render records.
+
+Path params:
+
+- `clip_id`: clip UUID
+
+Output:
+
+```json
+{
+  "status": "deleted",
+  "clip_id": "clip-uuid"
+}
+```
+
+Errors:
+
+- `404` if the clip does not exist
+
 ## Rendering
 
 ### POST `/clips/{clip_id}/render`
@@ -873,6 +939,22 @@ Path params:
 Output:
 
 - File download response
+
+Errors:
+
+- `404` if the rendered clip or file does not exist
+
+### GET `/renders/{render_id}/stream`
+
+Streams one rendered clip for inline browser playback. The response uses `video/mp4` for video renders and `audio/mp4` for audio renders.
+
+Path params:
+
+- `render_id`: rendered clip UUID
+
+Output:
+
+- File response suitable for `<video>` or `<audio>` preview
 
 Errors:
 

@@ -17,6 +17,7 @@ from app.models import (
     Episode,
     EpisodeContext,
     TranscriptSegment,
+    WhisperxSegment,
 )
 from app.schemas.api import AnalysisRequest
 from app.services.analysis_events import publish_analysis_event
@@ -103,16 +104,30 @@ async def analyze_episode(
         )
 
         context = await _get_context(session, episode_id)
-        segments = await _get_segments(session, episode_id)
-        if not segments:
-            logger.warning("Analysis failed, transcript missing episode_id={}", episode_id)
-            raise ValueError("Transcript is required before analysis")
+        whisperx_segments = await _get_whisperx_segments(session, episode_id)
+        transcript_segments = await _get_segments(session, episode_id)
+        transcript_source_asset = await _get_transcript_source_asset(session, episode_id)
+
+        has_whisperx = bool(whisperx_segments)
+        has_transcript_segments = bool(transcript_segments)
+        has_transcript_file = transcript_source_asset is not None
+
+        if not has_whisperx and not has_transcript_segments and not has_transcript_file:
+            logger.warning("Analysis failed, no transcript available episode_id={}", episode_id)
+            raise ValueError(
+                "A transcript is required before analysis. "
+                "Upload an audio file for WhisperX transcription, or upload a transcript file."
+            )
+
         supporting_documents = await _get_supporting_documents(session, episode_id)
         logger.debug(
-            "Analysis input loaded episode_id={} has_context={} transcript_segments={} supporting_documents={}",
+            "Analysis input loaded episode_id={} has_context={} whisperx_segments={} "
+            "transcript_segments={} has_transcript_file={} supporting_documents={}",
             episode_id,
             context is not None,
-            len(segments),
+            len(whisperx_segments),
+            len(transcript_segments),
+            has_transcript_file,
             len(supporting_documents),
         )
         await publish_analysis_event(
@@ -121,7 +136,9 @@ async def analyze_episode(
             "Transcript and context loaded",
             progress=20,
             data={
-                "segment_count": len(segments),
+                "whisperx_segment_count": len(whisperx_segments),
+                "transcript_segment_count": len(transcript_segments),
+                "has_transcript_file": has_transcript_file,
                 "has_context": context is not None,
                 "supporting_document_count": len(supporting_documents),
             },
@@ -133,7 +150,8 @@ async def analyze_episode(
             "Transcript and context ready for section specialists",
             progress=35,
             data={
-                "segment_count": len(segments),
+                "whisperx_segment_count": len(whisperx_segments),
+                "transcript_segment_count": len(transcript_segments),
                 "supporting_document_count": len(supporting_documents),
             },
         )
@@ -150,7 +168,9 @@ async def analyze_episode(
             drafts, analysis_source = await run_section_analysis(
                 episode,
                 context,
-                segments,
+                whisperx_segments,
+                transcript_segments,
+                transcript_source_asset,
                 request,
                 supporting_documents,
             )
@@ -179,10 +199,12 @@ async def analyze_episode(
                 data={"provider": request.ai_provider},
             )
             original_title = episode.title
+            # Use WhisperX segments for title if available, else fall back to transcript segments
+            title_segments = whisperx_segments if whisperx_segments else transcript_segments
             episode.title = await suggest_episode_title(
                 episode,
                 context,
-                segments,
+                title_segments,
                 request.ai_provider,
                 supporting_documents,
             )
@@ -465,6 +487,31 @@ async def _get_segments(session: AsyncSession, episode_id: str) -> list[Transcri
     segments = list(result.scalars())
     logger.debug("Loaded transcript segments episode_id={} count={}", episode_id, len(segments))
     return segments
+
+
+async def _get_whisperx_segments(session: AsyncSession, episode_id: str) -> list[WhisperxSegment]:
+    result = await session.execute(
+        select(WhisperxSegment)
+        .where(WhisperxSegment.episode_id == episode_id)
+        .order_by(WhisperxSegment.start_seconds)
+    )
+    segments = list(result.scalars())
+    logger.debug("Loaded WhisperX segments episode_id={} count={}", episode_id, len(segments))
+    return segments
+
+
+async def _get_transcript_source_asset(session: AsyncSession, episode_id: str) -> Asset | None:
+    result = await session.execute(
+        select(Asset)
+        .where(Asset.episode_id == episode_id, Asset.asset_type == "transcript_source")
+        .order_by(Asset.created_at.desc())
+        .limit(1)
+    )
+    asset = result.scalar_one_or_none()
+    logger.debug(
+        "Loaded transcript_source asset episode_id={} found={}", episode_id, asset is not None
+    )
+    return asset
 
 
 async def _get_supporting_documents(session: AsyncSession, episode_id: str) -> list[Asset]:

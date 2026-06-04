@@ -2,7 +2,7 @@
 
 This project uses PostgreSQL for the main application database.
 
-This document is the maintained database reference for the application schema.
+This document is the maintained database reference for the application schema. The visual diagram is maintained in [DATABASE_ERD.html](DATABASE_ERD.html).
 
 ## Connection
 
@@ -32,7 +32,7 @@ The app schema is defined in `backend/app/models/entities.py` and created by Ale
 
 ## Table Count
 
-The main app database has 10 application tables.
+The main app database has 11 application tables.
 
 | # | Table | Purpose |
 | --- | --- | --- |
@@ -40,12 +40,13 @@ The main app database has 10 application tables.
 | 2 | `episodes` | Stores podcast episode records and workflow status. |
 | 3 | `episode_contexts` | Stores guest profile, ideal customer profile, hot topic, and episode plan for one episode. |
 | 4 | `assets` | Stores uploaded media, documents, brand references, paths, and extracted text. |
-| 5 | `transcript_segments` | Stores sentence-level timestamped transcript rows with optional speaker label for an episode. |
-| 6 | `transcript_words` | Stores word-level timestamps aligned by WhisperX, linked to their parent segment. |
-| 7 | `clip_candidates` | Stores section-specific output windows, timing, status, excerpt, and reasoning. |
-| 8 | `clip_metadata` | Stores titles, captions, and hashtags for clips. Platform comes from `clip_candidates.target_platform`. |
-| 9 | `rendered_clips` | Stores render output records, file paths, filenames, status, and errors. |
-| 10 | `export_packs` | Stores export ZIP handoff package records. |
+| 5 | `transcript_segments` | Stores parsed pasted/uploaded transcript rows for an episode. |
+| 6 | `whisperx_segments` | Stores WhisperX audio transcription segments separately from uploaded transcript text. |
+| 7 | `transcript_words` | Stores word-level timestamps aligned by WhisperX, linked to their parent WhisperX segment. |
+| 8 | `clip_candidates` | Stores section-specific output windows, timing, status, excerpt, and reasoning. |
+| 9 | `clip_metadata` | Stores titles, captions, and hashtags for clips. Platform comes from `clip_candidates.target_platform`. |
+| 10 | `rendered_clips` | Stores render output records, file paths, filenames, status, and errors. |
+| 11 | `export_packs` | Stores export ZIP handoff package records. |
 
 ## Tables
 
@@ -91,7 +92,7 @@ Relationships:
 
 - Belongs to one `users` row through `owner_user_id` when assigned.
 - One episode has one `episode_contexts` row.
-- One episode has many `assets`, `transcript_segments`, `clip_candidates`, and `export_packs`.
+- One episode has many `assets`, `transcript_segments`, `whisperx_segments`, `clip_candidates`, and `export_packs`.
 
 Indexes:
 
@@ -144,7 +145,7 @@ Indexes:
 
 ### `transcript_segments`
 
-Sentence-level timestamped transcript content. When transcribed via WhisperX, each row represents one spoken sentence with an optional speaker label.
+Parsed transcript content from pasted text, TXT/Markdown/CSV/VTT/SRT, PDF/DOCX transcript files, or the synchronous `/transcript` audio path. Analysis uses these rows as a fallback when no `whisperx_segments` rows exist.
 
 Key columns:
 
@@ -154,22 +155,48 @@ Key columns:
 | `episode_id` | `String(36)` | Foreign key to `episodes.id`. |
 | `start_seconds` | `Float` | Segment start time in seconds. |
 | `end_seconds` | `Float` | Segment end time in seconds. |
-| `text` | `Text` | Sentence text. When diarized, prefixed with `[SPEAKER_00]` label. |
-| `speaker` | `String(255)` | Optional speaker label from WhisperX diarization, e.g. `SPEAKER_00`. Null for non-WhisperX sources. |
+| `text` | `Text` | Segment transcript text. |
+| `speaker` | `String(255)` | Optional speaker label when supplied by the transcript source. Usually null for text uploads. |
 | `created_at` | `DateTime(timezone=True)` | Created timestamp. |
 | `updated_at` | `DateTime(timezone=True)` | Updated timestamp. |
 
-Relationships:
+Relationship:
 
-- Has many `transcript_words` rows (one-to-many via `segment_id`).
+- Belongs to one `episodes` row.
 
 Indexes:
 
 - `ix_transcript_episode_start` on `episode_id`, `start_seconds`.
 
+### `whisperx_segments`
+
+Dedicated sentence-level segments produced by background WhisperX audio transcription. These are kept separate so uploaded transcript text and WhisperX output can coexist for the same episode. Analysis prefers `whisperx_segments` when present.
+
+Key columns:
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | `String(36)` | Primary key UUID string. |
+| `episode_id` | `String(36)` | Foreign key to `episodes.id` (CASCADE DELETE). |
+| `start_seconds` | `Float` | Segment start time in seconds. |
+| `end_seconds` | `Float` | Segment end time in seconds. |
+| `text` | `Text` | Segment transcript text. When diarization assigns a speaker, the label may be prefixed in the text. |
+| `speaker` | `String(255)` | Optional speaker label reserved for WhisperX diarization output. |
+| `created_at` | `DateTime(timezone=True)` | Created timestamp. |
+| `updated_at` | `DateTime(timezone=True)` | Updated timestamp. |
+
+Relationships:
+
+- Belongs to one `episodes` row.
+- Has many `transcript_words` rows.
+
+Indexes:
+
+- `ix_whisperx_segments_episode_id` on `episode_id`.
+
 ### `transcript_words`
 
-Word-level timestamps produced by WhisperX forced alignment (wav2vec2). Only populated when `TRANSCRIPTION_PROVIDER=whisperx`. Used for subtitle generation and precise cut-point alignment.
+Word-level timestamps produced by WhisperX forced alignment (wav2vec2). Used for subtitle generation and precise cut-point alignment. Empty when no WhisperX-aligned words are available.
 
 Key columns:
 
@@ -177,7 +204,7 @@ Key columns:
 | --- | --- | --- |
 | `id` | `String(36)` | Primary key UUID string. |
 | `episode_id` | `String(36)` | Foreign key to `episodes.id` (CASCADE DELETE). Indexed for episode-wide queries. |
-| `segment_id` | `String(36)` | Nullable foreign key to `transcript_segments.id` (SET NULL). Links word to its parent sentence. |
+| `whisperx_segment_id` | `String(36)` | Nullable foreign key to `whisperx_segments.id` (SET NULL). Links word to its parent WhisperX sentence. |
 | `word` | `String(512)` | Individual word token. |
 | `start_seconds` | `Float` | Word start time in seconds. |
 | `end_seconds` | `Float` | Word end time in seconds. |
@@ -186,7 +213,8 @@ Key columns:
 
 Relationships:
 
-- Belongs to one `transcript_segments` row through `segment_id` when set.
+- Belongs to one `episodes` row.
+- Belongs to one `whisperx_segments` row through `whisperx_segment_id` when set.
 
 Indexes:
 
@@ -285,8 +313,10 @@ Relationship:
 - Episode history is user-scoped through `episodes.owner_user_id`. Authenticated users only list or access episodes they own, and child resources are checked through that episode ownership.
 - The ownership migration assigns legacy episodes to the first existing user if a user exists; otherwise they stay unassigned until updated.
 - Clip duration is computed from `clip_candidates.end_seconds - clip_candidates.start_seconds` in the API and render pipeline.
+- FFmpeg media boundary refinement status is tracked in `episodes.media_analysis_status`; cached silence analysis JSON is stored on disk, not in the database.
 - The optional Langfuse profile in Docker Compose has its own separate database containers and is not part of the AURORA PRISM application schema.
 - Files themselves are stored on disk under `STORAGE_ROOT`; the database stores paths and metadata.
-- `transcript_words` is only populated when WhisperX is the transcription provider (`TRANSCRIPTION_PROVIDER=whisperx`). For Whisper API and file-upload transcript sources, the table stays empty.
-- The `speaker` column on `transcript_segments` is only set by WhisperX diarization (requires `WHISPERX_DIARIZE=true` and `HUGGINGFACE_TOKEN`). It is `null` for all other transcript sources.
-- Migration chain: `20260603_0017` adds `media_analysis_status` to `episodes`; `20260603_0018` adds `speaker` to `transcript_segments` and creates the `transcript_words` table.
+- Background audio transcription writes WhisperX sentence rows to `whisperx_segments`; pasted/uploaded text transcript sources write rows to `transcript_segments`.
+- `transcript_words` is populated from WhisperX alignment and links through `transcript_words.whisperx_segment_id` to `whisperx_segments.id`; text transcript uploads normally leave the table empty.
+- The `speaker` columns are optional. WhisperX diarization requires `WHISPERX_DIARIZE=true` and `HUGGINGFACE_TOKEN`; labels may also appear in segment text.
+- Migration chain: `20260603_0017` adds `media_analysis_status` to `episodes`; `20260603_0018` adds `speaker` to `transcript_segments` and creates the initial `transcript_words` table; `20260604_0019` adds `whisperx_segments` and moves `transcript_words` from `segment_id` to `whisperx_segment_id`.

@@ -40,19 +40,6 @@ def provider_status(settings: Settings) -> dict[str, Any]:
     return status
 
 
-def effective_chat_provider(settings: Settings, requested_provider: str | None = None) -> str:
-    """Return a chat provider that is actually configured for analysis calls."""
-    status = provider_status(settings)
-    selected = requested_provider or status["default_provider"]
-    if selected == "azure_openai" and not status["azure_openai_configured"] and status["openai_configured"]:
-        logger.info("Switching chat provider from Azure OpenAI to OpenAI because Azure chat is not configured")
-        return "openai"
-    if selected == "openai" and not status["openai_configured"] and status["azure_openai_configured"]:
-        logger.info("Switching chat provider from OpenAI to Azure OpenAI because OpenAI is not configured")
-        return "azure_openai"
-    return selected
-
-
 def make_chat_client(settings: Settings, provider: str | None = None):
     selected = provider or settings.ai_provider
     logger.info("Creating chat client provider={}", selected)
@@ -86,8 +73,11 @@ def make_chat_client(settings: Settings, provider: str | None = None):
 def chat_model_name(settings: Settings, provider: str | None = None) -> str:
     selected = provider or settings.ai_provider
     if selected == "openai":
-        logger.debug("Resolved OpenAI model name model={}", settings.openai_model)
-        return settings.openai_model
+        model = (settings.openai_model or "").strip()
+        if not model:
+            raise RuntimeError("OPENAI_MODEL is required when using the OpenAI provider")
+        logger.debug("Resolved OpenAI model name model={}", model)
+        return model
     if not settings.resolved_azure_openai_chat_deployment:
         logger.warning("Azure OpenAI chat deployment missing")
         raise RuntimeError("AZURE_OPENAI_CHAT_DEPLOYMENT is required for Azure OpenAI chat calls")

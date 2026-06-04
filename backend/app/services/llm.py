@@ -10,16 +10,14 @@ from loguru import logger
 
 from app.core.config import Settings, get_settings
 from app.models import Asset, Episode, EpisodeContext, TranscriptSegment
-from app.services.ai_clients import chat_model_name, make_chat_client
+from app.services.ai_clients import chat_model_name, make_chat_client, resolve_provider
 from app.services.llm_files import (
     LLMFileInput,
     azure_document_file_input,
     azure_responses_file_inputs,
-    azure_text_file_input,
     llm_file_manifest,
     openai_document_file_input,
     openai_responses_file_part,
-    openai_text_file_input,
 )
 from app.services.observability import llm_observation, safe_update
 
@@ -54,7 +52,7 @@ async def call_chat_completion(
     prompt_version: str | None = None,
 ) -> LLMCallResult:
     settings = settings or get_settings()
-    selected_provider = provider or settings.ai_provider
+    selected_provider = resolve_provider(settings, provider)
     client = make_chat_client(settings, selected_provider)
     model = chat_model_name(settings, selected_provider)
     model_parameters = llm_model_parameters(
@@ -133,7 +131,7 @@ async def call_langchain_chat(
     prompt_version: str | None = None,
 ) -> LLMCallResult:
     settings = settings or get_settings()
-    selected_provider = provider or settings.ai_provider
+    selected_provider = resolve_provider(settings, provider)
     model_name = chat_model_name(settings, selected_provider)
     model = make_langchain_chat_model(
         settings,
@@ -209,7 +207,7 @@ async def call_openai_responses_with_files(
     text_format: dict[str, Any] | None = None,
 ) -> LLMCallResult:
     settings = settings or get_settings()
-    selected_provider = provider or "openai"
+    selected_provider = resolve_provider(settings, provider)
     if selected_provider not in RESPONSES_FILE_INPUT_PROVIDERS:
         raise RuntimeError(f"{selected_provider} does not support Responses file input calls")
 
@@ -361,7 +359,7 @@ def make_langchain_chat_model(
     temperature: float = 0.2,
     max_tokens: int = 1200,
 ) -> Any:
-    selected_provider = provider or settings.ai_provider
+    selected_provider = resolve_provider(settings, provider)
 
     if selected_provider == "openai":
         if not settings.openai_api_key:
@@ -370,7 +368,7 @@ def make_langchain_chat_model(
 
         return ChatOpenAI(
             api_key=settings.openai_api_key,
-            model=settings.openai_model,
+            model=chat_model_name(settings, "openai"),
             temperature=temperature,
             max_tokens=max_tokens,
         )
@@ -403,8 +401,7 @@ async def suggest_episode_title(
 ) -> str:
     fallback = heuristic_episode_title(episode, context)
     try:
-        segments = list(transcript_segments)
-        transcript = " ".join(segment.text for segment in segments)
+        transcript = " ".join(segment.text for segment in transcript_segments)
         prompt_payload = title_prompt_payload(episode, context, transcript)
         messages = title_messages(prompt_payload)
         metadata = {
@@ -412,40 +409,18 @@ async def suggest_episode_title(
             "episode_title": episode.title,
             "transcript_excerpt_chars": len(prompt_payload["transcript_excerpt"]),
         }
-        if provider in RESPONSES_FILE_INPUT_PROVIDERS:
-            file_inputs = title_file_inputs(
-                segments,
-                list(supporting_documents or []),
-                provider=provider,
-            )
-            result = await call_openai_responses_with_files(
-                operation="episode_title_generation",
-                name="llm_episode_title_generation",
-                settings=get_settings(),
-                provider=provider,
-                system_text=title_file_system_prompt(),
-                user_text=title_file_user_prompt(prompt_payload, llm_file_manifest(file_inputs)),
-                payload=prompt_payload,
-                file_inputs=file_inputs,
-                temperature=0.2,
-                max_tokens=120,
-                prompt_version=TITLE_PROMPT_VERSION,
-                text_format=title_response_text_format(),
-                metadata={**metadata, "input_file_count": len(file_inputs)},
-            )
-        else:
-            result = await call_chat_completion(
-                operation="episode_title_generation",
-                name="llm_episode_title_generation",
-                provider=provider,
-                messages=messages,
-                payload=prompt_payload,
-                temperature=0.2,
-                max_tokens=120,
-                response_format={"type": "json_object"},
-                prompt_version=TITLE_PROMPT_VERSION,
-                metadata=metadata,
-            )
+        result = await call_chat_completion(
+            operation="episode_title_generation",
+            name="llm_episode_title_generation",
+            provider=provider,
+            messages=messages,
+            payload=prompt_payload,
+            temperature=0.2,
+            max_tokens=375,
+            response_format={"type": "json_object"},
+            prompt_version=TITLE_PROMPT_VERSION,
+            metadata=metadata,
+        )
         parsed = json.loads(result.content or "{}")
         title = clean_title(parsed.get("title"))
         if title:
@@ -479,27 +454,6 @@ def title_messages(prompt_payload: dict[str, Any]) -> list[dict[str, str]]:
     ]
 
 
-def title_file_system_prompt() -> str:
-    return (
-        "Create concise, professional podcast episode titles. "
-        "Read the attached transcript and supporting documents. "
-        "Supporting documents may contain interviewer information, guest notes, podcast questions, "
-        "scripts, episode plans, brand references, and other background context. "
-        "Return valid JSON only with a title field."
-    )
-
-
-def title_file_user_prompt(
-    prompt_payload: dict[str, Any],
-    file_manifest: list[dict[str, Any]],
-) -> str:
-    return (
-        "Suggest one specific title under 90 characters from the attached transcript and context. "
-        "Use supporting documents only to understand guest, interviewer, questions, script, plan, "
-        "or brand context. Avoid clickbait and avoid generic words like Untitled.\n"
-        f"{title_prompt_context(prompt_payload, file_manifest=file_manifest)}"
-    )
-
 
 def title_prompt_context(
     prompt_payload: dict[str, Any],
@@ -529,71 +483,6 @@ def title_prompt_context(
     return "\n".join(lines)
 
 
-def title_file_inputs(
-    transcript_segments: list[TranscriptSegment],
-    supporting_documents: list[Asset],
-    *,
-    provider: str = "openai",
-) -> list[LLMFileInput]:
-    transcript_payload = {
-        "segment_count": len(transcript_segments),
-        "duration_seconds": (
-            round(transcript_segments[-1].end_seconds, 3) if transcript_segments else 0
-        ),
-        "segments": [
-            {
-                "index": index,
-                "start_seconds": round(segment.start_seconds, 3),
-                "end_seconds": round(segment.end_seconds, 3),
-                "text": segment.text,
-            }
-            for index, segment in enumerate(transcript_segments, start=1)
-        ],
-    }
-    transcript_text = json.dumps(transcript_payload, ensure_ascii=True, indent=2)
-    if provider == "azure_openai":
-        files = [
-            azure_text_file_input(
-                filename="transcript.pdf",
-                text=transcript_text,
-                description="Exact transcript timeline for episode title generation.",
-            )
-        ]
-    else:
-        files = [
-            openai_text_file_input(
-                filename="transcript.json",
-                text=transcript_text,
-                content_type="application/json",
-                description="Exact transcript timeline for episode title generation.",
-            )
-        ]
-    for document in supporting_documents:
-        file_input = (
-            azure_document_file_input(document)
-            if provider == "azure_openai"
-            else openai_document_file_input(document)
-        )
-        if file_input is not None:
-            files.append(file_input)
-    return files
-
-
-def title_response_text_format() -> dict[str, Any]:
-    return {
-        "type": "json_schema",
-        "name": "episode_title_output",
-        "strict": True,
-        "schema": {
-            "type": "object",
-            "properties": {
-                "title": {"type": "string"},
-            },
-            "required": ["title"],
-            "additionalProperties": False,
-        },
-    }
-
 
 def title_prompt_payload(
     episode: Episode,
@@ -609,16 +498,41 @@ def title_prompt_payload(
     }
 
 
-def section_system_prompt(*, section_label: str, focus: str, uses_file_inputs: bool = False) -> str:
-    input_mode = (
-        "Read the attached transcript and supporting document files. "
-        "The transcript file is authoritative for timestamps and spoken text. "
-        "Supporting documents may contain interviewer information, guest notes, podcast questions, "
-        "scripts, episode plans, brand references, and other background context. "
-        if uses_file_inputs
-        else (
+def section_system_prompt(
+    *,
+    section_label: str,
+    focus: str,
+    uses_file_inputs: bool = False,
+    has_segments: bool = True,
+) -> str:
+    if uses_file_inputs:
+        if has_segments:
+            input_mode = (
+                "Read the attached transcript file for exact segment timestamps and spoken text. "
+                "An additional raw transcript file may also be attached for full-text context. "
+                "Supporting documents may contain interviewer information, guest notes, podcast "
+                "questions, scripts, episode plans, brand references, and other background context. "
+            )
+        else:
+            input_mode = (
+                "No timestamped segments are available. "
+                "Read the attached raw transcript file for spoken text and use your best judgment "
+                "to estimate start_seconds and end_seconds based on the transcript structure. "
+                "Supporting documents may contain interviewer information, guest notes, podcast "
+                "questions, scripts, episode plans, brand references, and other background context. "
+            )
+    else:
+        input_mode = (
             "Review the provided transcript segments directly and independently choose the best "
-            "moments "
+            "moments. "
+        )
+    timestamp_rule = (
+        "start_seconds and end_seconds are optional when no timestamped transcript is available — "
+        "omit them or set to null rather than inventing values. "
+        if not has_segments
+        else (
+            "Selected timestamps must stay inside the transcript and must be grounded in the "
+            "transcript text. "
         )
     )
     return (
@@ -628,8 +542,7 @@ def section_system_prompt(*, section_label: str, focus: str, uses_file_inputs: b
         f"{input_mode}"
         "Use supporting documents only as background context, never as the source for clip "
         "timestamps. "
-        "Selected timestamps must stay inside the transcript and must be grounded in the "
-        "transcript text. "
+        f"{timestamp_rule}"
         "Return valid JSON only."
     )
 
@@ -711,14 +624,25 @@ def section_prompt_context(
     if custom_instructions:
         lines.append(f"- custom instructions: {custom_instructions}")
     if file_manifest is not None:
-        lines.extend(
-            [
+        segment_count = transcript.get("segment_count") or 0
+        transcript_source = transcript.get("source", "unknown")
+        has_transcript_file = transcript.get("has_transcript_file", False)
+        if segment_count:
+            lines.extend([
                 "Transcript source:",
-                f"- attached transcript segments: {transcript.get('segment_count')}",
+                f"- source type: {transcript_source}",
+                f"- attached transcript segments: {segment_count}",
                 f"- attached transcript duration seconds: {transcript.get('duration_seconds')}",
-                *attached_file_prompt_lines(file_manifest),
-            ]
-        )
+            ])
+        else:
+            lines.extend([
+                "Transcript source:",
+                f"- no timestamped segments available (source: {transcript_source})",
+                "- timestamps are optional; use transcript file text for content selection",
+            ])
+        if has_transcript_file:
+            lines.append("- raw transcript file attached (see attached files)")
+        lines.extend(attached_file_prompt_lines(file_manifest))
     return "\n".join(lines) + "\n"
 
 

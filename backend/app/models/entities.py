@@ -52,6 +52,9 @@ class Episode(Base, TimestampMixin):
     transcript_segments: Mapped[list["TranscriptSegment"]] = relationship(
         back_populates="episode", cascade="all, delete-orphan", order_by="TranscriptSegment.start_seconds"
     )
+    whisperx_segments: Mapped[list["WhisperxSegment"]] = relationship(
+        back_populates="episode", cascade="all, delete-orphan", order_by="WhisperxSegment.start_seconds"
+    )
     clips: Mapped[list["ClipCandidate"]] = relationship(
         back_populates="episode", cascade="all, delete-orphan"
     )
@@ -89,6 +92,30 @@ class Asset(Base, TimestampMixin):
     episode: Mapped[Episode] = relationship(back_populates="assets")
 
 
+class WhisperxSegment(Base, TimestampMixin):
+    """Sentence-level segments produced by WhisperX transcription.
+
+    Kept separate from TranscriptSegment so that file-uploaded transcripts and
+    WhisperX output can coexist for the same episode.  Analysis prefers these
+    when present because they carry accurate timestamps and optional speaker labels.
+    """
+    __tablename__ = "whisperx_segments"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    episode_id: Mapped[str] = mapped_column(
+        ForeignKey("episodes.id", ondelete="CASCADE"), index=True
+    )
+    start_seconds: Mapped[float] = mapped_column(Float)
+    end_seconds: Mapped[float] = mapped_column(Float)
+    text: Mapped[str] = mapped_column(Text)
+    speaker: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+    episode: Mapped[Episode] = relationship(back_populates="whisperx_segments")
+    words: Mapped[list["TranscriptWord"]] = relationship(
+        back_populates="whisperx_segment", cascade="all, delete-orphan"
+    )
+
+
 class TranscriptSegment(Base, TimestampMixin):
     __tablename__ = "transcript_segments"
 
@@ -100,9 +127,6 @@ class TranscriptSegment(Base, TimestampMixin):
     speaker: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     episode: Mapped[Episode] = relationship(back_populates="transcript_segments")
-    words: Mapped[list["TranscriptWord"]] = relationship(
-        back_populates="segment", cascade="all, delete-orphan"
-    )
 
 
 class TranscriptWord(Base, TimestampMixin):
@@ -110,15 +134,15 @@ class TranscriptWord(Base, TimestampMixin):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     episode_id: Mapped[str] = mapped_column(ForeignKey("episodes.id", ondelete="CASCADE"), index=True)
-    segment_id: Mapped[str | None] = mapped_column(
-        ForeignKey("transcript_segments.id", ondelete="SET NULL"), nullable=True
+    whisperx_segment_id: Mapped[str | None] = mapped_column(
+        ForeignKey("whisperx_segments.id", ondelete="SET NULL"), nullable=True
     )
     word: Mapped[str] = mapped_column(String(512))
     start_seconds: Mapped[float] = mapped_column(Float)
     end_seconds: Mapped[float] = mapped_column(Float)
 
     episode: Mapped["Episode"] = relationship()
-    segment: Mapped["TranscriptSegment | None"] = relationship(back_populates="words")
+    whisperx_segment: Mapped["WhisperxSegment | None"] = relationship(back_populates="words")
 
 
 class ClipCandidate(Base, TimestampMixin):

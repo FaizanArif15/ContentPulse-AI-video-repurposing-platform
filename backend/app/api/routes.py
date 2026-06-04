@@ -22,6 +22,7 @@ from app.models import (
     RenderedClip,
     TranscriptSegment,
     TranscriptWord,
+    WhisperxSegment,
     User,
 )
 from app.models.entities import utcnow
@@ -529,14 +530,14 @@ async def _transcribe_audio_background(
         data={"segment_count": len(parsed), "word_count": len(parsed_words) if parsed_words else 0},
     )
 
-    # Persist segments and words using a fresh DB session
+    # Persist WhisperX segments and words in their dedicated tables
     async with AsyncSessionLocal() as session:
         await session.execute(delete(TranscriptWord).where(TranscriptWord.episode_id == episode_id))
-        await session.execute(delete(TranscriptSegment).where(TranscriptSegment.episode_id == episode_id))
+        await session.execute(delete(WhisperxSegment).where(WhisperxSegment.episode_id == episode_id))
 
-        segment_records: list[TranscriptSegment] = []
+        segment_records: list[WhisperxSegment] = []
         for segment in parsed:
-            record = TranscriptSegment(
+            record = WhisperxSegment(
                 episode_id=episode_id,
                 start_seconds=segment.start_seconds,
                 end_seconds=segment.end_seconds,
@@ -553,7 +554,7 @@ async def _transcribe_audio_background(
                 session.add(
                     TranscriptWord(
                         episode_id=episode_id,
-                        segment_id=seg_id,
+                        whisperx_segment_id=seg_id,
                         word=pw.word,
                         start_seconds=pw.start_seconds,
                         end_seconds=pw.end_seconds,
@@ -729,7 +730,7 @@ async def upload_transcript(
             session.add(
                 TranscriptWord(
                     episode_id=episode_id,
-                    segment_id=seg_id,
+                    whisperx_segment_id=seg_id,
                     word=pw.word,
                     start_seconds=pw.start_seconds,
                     end_seconds=pw.end_seconds,
@@ -799,12 +800,12 @@ async def get_transcript_words(
     if await _get_owned_episode(session, episode_id, _current_owner_user_id(request)) is None:
         raise HTTPException(status_code=404, detail="Episode not found")
 
-    # Load segments ordered by time, with their words
+    # Words are produced exclusively by WhisperX and linked to whisperx_segments
     seg_result = await session.execute(
-        select(TranscriptSegment)
-        .where(TranscriptSegment.episode_id == episode_id)
-        .options(selectinload(TranscriptSegment.words))
-        .order_by(TranscriptSegment.start_seconds)
+        select(WhisperxSegment)
+        .where(WhisperxSegment.episode_id == episode_id)
+        .options(selectinload(WhisperxSegment.words))
+        .order_by(WhisperxSegment.start_seconds)
     )
     segments = list(seg_result.scalars())
 
