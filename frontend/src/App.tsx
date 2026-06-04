@@ -1119,29 +1119,6 @@ export default function App() {
           </div>
         ) : (
           <>
-        <div className="profile-panel">
-          <div className="profile-avatar">
-            <UserRound size={18} />
-          </div>
-          <div>
-            <strong
-              className="profile-name-tooltip"
-              aria-label={authSession.user.display_name}
-              data-tooltip={authSession.user.display_name}
-              tabIndex={0}
-            >
-              <span>{authSession.user.display_name}</span>
-            </strong>
-            <small>@{authSession.user.username}</small>
-          </div>
-          <button className="ghost icon-button" onClick={openSettings} aria-label="User settings" title="User settings">
-            <Settings size={16} />
-          </button>
-          <button className="ghost icon-button" onClick={logout} aria-label="Log out" title="Log out">
-            <LogOut size={16} />
-          </button>
-        </div>
-
         <form
           className="sidebar-create"
           onSubmit={(event) => {
@@ -1194,6 +1171,29 @@ export default function App() {
             {!episodes.length && <div className="sidebar-empty">No episode history</div>}
           </div>
         </section>
+
+        <div className="profile-panel">
+          <div className="profile-avatar">
+            <UserRound size={18} />
+          </div>
+          <div>
+            <strong
+              className="profile-name-tooltip"
+              aria-label={authSession.user.display_name}
+              data-tooltip={authSession.user.display_name}
+              tabIndex={0}
+            >
+              <span>{authSession.user.display_name}</span>
+            </strong>
+            <small>@{authSession.user.username}</small>
+          </div>
+          <button className="ghost icon-button" onClick={openSettings} aria-label="User settings" title="User settings">
+            <Settings size={16} />
+          </button>
+          <button className="ghost icon-button" onClick={logout} aria-label="Log out" title="Log out">
+            <LogOut size={16} />
+          </button>
+        </div>
 
           </>
         )}
