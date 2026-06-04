@@ -14,11 +14,20 @@ def provider_status(settings: Settings) -> dict[str, Any]:
         and settings.resolved_azure_openai_chat_deployment
     )
     openai_configured = bool(settings.openai_api_key)
-    default_provider = settings.ai_provider
-    if default_provider == "azure_openai" and not azure_openai_configured and openai_configured:
+    env_provider = settings.ai_provider  # explicitly set in .env, or pydantic default
+
+    # If AI_PROVIDER is explicitly set in .env and that provider is configured, honour it.
+    # Otherwise: try OpenAI first, then Azure, then fall back to the env/default value.
+    if env_provider == "openai" and openai_configured:
         default_provider = "openai"
-    elif default_provider == "openai" and not openai_configured and azure_openai_configured:
+    elif env_provider == "azure_openai" and azure_openai_configured:
         default_provider = "azure_openai"
+    elif openai_configured:
+        default_provider = "openai"
+    elif azure_openai_configured:
+        default_provider = "azure_openai"
+    else:
+        default_provider = env_provider
 
     status = {
         "default_provider": default_provider,
@@ -31,7 +40,7 @@ def provider_status(settings: Settings) -> dict[str, Any]:
         ),
         "openai_configured": openai_configured,
     }
-    logger.debug(
+    logger.info(
         "Provider status default_provider={} azure_configured={} openai_configured={}",
         status["default_provider"],
         status["azure_openai_configured"],
@@ -40,17 +49,22 @@ def provider_status(settings: Settings) -> dict[str, Any]:
     return status
 
 
-def effective_chat_provider(settings: Settings, requested_provider: str | None = None) -> str:
-    """Return a chat provider that is actually configured for analysis calls."""
+def resolve_provider(settings: Settings, requested: str | None = None) -> str:
     status = provider_status(settings)
-    selected = requested_provider or status["default_provider"]
-    if selected == "azure_openai" and not status["azure_openai_configured"] and status["openai_configured"]:
-        logger.info("Switching chat provider from Azure OpenAI to OpenAI because Azure chat is not configured")
+    if requested == "openai" and status["openai_configured"]:
         return "openai"
-    if selected == "openai" and not status["openai_configured"] and status["azure_openai_configured"]:
-        logger.info("Switching chat provider from OpenAI to Azure OpenAI because OpenAI is not configured")
+    if requested == "azure_openai" and status["azure_openai_configured"]:
         return "azure_openai"
-    return selected
+    return str(status["default_provider"])
+
+
+def effective_chat_provider(settings: Settings, requested: str | None = None) -> str:
+    status = provider_status(settings)
+    if requested == "openai" and status["openai_configured"]:
+        return "openai"
+    if requested == "azure_openai" and status["azure_openai_configured"]:
+        return "azure_openai"
+    return str(status["default_provider"])
 
 
 def make_chat_client(settings: Settings, provider: str | None = None):
@@ -86,10 +100,13 @@ def make_chat_client(settings: Settings, provider: str | None = None):
 def chat_model_name(settings: Settings, provider: str | None = None) -> str:
     selected = provider or settings.ai_provider
     if selected == "openai":
-        logger.debug("Resolved OpenAI model name model={}", settings.openai_model)
-        return settings.openai_model
+        model = (settings.openai_model or "").strip()
+        if not model:
+            raise RuntimeError("OPENAI_MODEL is required when using the OpenAI provider")
+        logger.info("LLM call provider={} model={}", selected, model)
+        return model
     if not settings.resolved_azure_openai_chat_deployment:
         logger.warning("Azure OpenAI chat deployment missing")
         raise RuntimeError("AZURE_OPENAI_CHAT_DEPLOYMENT is required for Azure OpenAI chat calls")
-    logger.debug("Resolved Azure OpenAI deployment deployment={}", settings.resolved_azure_openai_chat_deployment)
+    logger.info("LLM call provider={} model={}", selected, settings.resolved_azure_openai_chat_deployment)
     return settings.resolved_azure_openai_chat_deployment

@@ -7,7 +7,6 @@ import {
   FileText,
   FileVideo,
   Filter,
-  KeyRound,
   Layers3,
   Loader2,
   Mic2,
@@ -83,8 +82,6 @@ type EpisodeWorkspaceProps = {
   hasMediaAsset: boolean;
   visibleAnalysisEvent: AnalysisEvent | null;
   transcriptionEvent: AnalysisEvent | null;
-  aiProviderLabel: string;
-  selectedAiProviderConfigured: boolean | null;
   keywordSuggestions: KeywordSuggestionResponse | null;
   keywordError: string;
   openEpisodeDetails: () => void;
@@ -148,8 +145,6 @@ export function EpisodeWorkspace({
   hasMediaAsset,
   visibleAnalysisEvent,
   transcriptionEvent,
-  aiProviderLabel,
-  selectedAiProviderConfigured,
   keywordSuggestions,
   keywordError,
   openEpisodeDetails,
@@ -475,25 +470,6 @@ export function EpisodeWorkspace({
               placeholder="Focus on AI governance, avoid salesy outputs"
             />
           </label>
-          <div
-            className={`provider-status ${
-              selectedAiProviderConfigured === false
-                ? "missing"
-                : selectedAiProviderConfigured
-                  ? "ready"
-                  : "checking"
-            }`}
-          >
-            <KeyRound size={14} />
-            <span>{aiProviderLabel}</span>
-            <small>
-              {selectedAiProviderConfigured === null
-                ? "Checking"
-                : selectedAiProviderConfigured
-                  ? "Configured"
-                  : "Missing key"}
-            </small>
-          </div>
           <button className="analysis-run-button" onClick={analyzeEpisode} disabled={!canAnalyze}>
             <WandSparkles size={16} />
             Run Analysis

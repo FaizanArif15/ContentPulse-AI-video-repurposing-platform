@@ -1,15 +1,21 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
-import locatorJsxModule from "@locator/babel-jsx";
 
-const locatorJsx =
-  (locatorJsxModule as unknown as { default?: typeof locatorJsxModule }).default ?? locatorJsxModule;
+let locatorJsx: unknown = null;
+try {
+  // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+  // @ts-ignore
+  const mod = await import("@locator/babel-jsx");
+  locatorJsx = (mod as { default?: unknown }).default ?? mod;
+} catch {
+  // @locator/babel-jsx not installed — skip click-to-source plugin
+}
 
 export default defineConfig(({ mode }) => ({
   plugins: [
     react({
       babel: {
-        plugins: mode === "development" ? [[locatorJsx, {}]] : []
+        plugins: mode === "development" && locatorJsx ? [[locatorJsx, {}]] : []
       }
     })
   ],

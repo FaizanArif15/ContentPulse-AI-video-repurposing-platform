@@ -5,6 +5,7 @@ AURORA PRISM is a FastAPI + React + PostgreSQL MVP for podcast output discovery.
 For complete setup and startup instructions, see [SETUP.md](SETUP.md).
 For backend endpoint contracts, see [API_REFERENCE.md](API_REFERENCE.md).
 For PostgreSQL table details, see [DATABASE_TABLES.md](DATABASE_TABLES.md).
+For a visual schema diagram, see [DATABASE_ERD.html](DATABASE_ERD.html).
 
 ## Run With Docker
 
@@ -41,13 +42,14 @@ docker compose exec backend python scripts/seed_demo.py
 - FastAPI API under `/api`
 - SQLAlchemy 2.0 async ORM
 - Alembic migrations
-- PostgreSQL storage with 10 application tables documented in [DATABASE_TABLES.md](DATABASE_TABLES.md)
+- PostgreSQL storage with 11 application tables documented in [DATABASE_TABLES.md](DATABASE_TABLES.md)
 - FFmpeg rendering inside the backend container
 - `uv` is used for Python dependency management from `backend/pyproject.toml`
-- LangGraph + Azure OpenAI specialist analysis for TikTok, Reels, YouTube Shorts, LinkedIn, and Highlights
-- Azure OpenAI is the default AI provider, with standard OpenAI available as the second option
-- **WhisperX** local transcription (`TRANSCRIPTION_PROVIDER=whisperx`) produces sentence-level segments with speaker labels and word-level timestamps; falls back to OpenAI/Azure Whisper API when WhisperX is not configured
+- LangGraph specialist analysis for TikTok, Reels, YouTube Shorts, LinkedIn, and Highlights
+- **`.env`-driven provider**: `AI_PROVIDER` in `.env` is the authoritative source — backend ignores the frontend's provider hint. Priority: if `AI_PROVIDER` is set and that provider is configured, use it; else OpenAI if `OPENAI_API_KEY` is present; else Azure OpenAI if endpoint + key + deployment are set
+- **WhisperX** is the only audio transcription engine — audio uploads write dedicated `whisperx_segments` and `transcript_words` rows; text transcript uploads write `transcript_segments`
 - Audio uploads (`asset_type=audio`) automatically trigger WhisperX transcription in the background with real-time SSE progress
+- FFmpeg silence detection refines generated clip boundaries before render; status is tracked on each episode
 - Optional Langfuse observability for analysis, render, and export traces
 
 Local backend with `uv`:
@@ -77,7 +79,7 @@ The app supports database-backed sign up and login. If the `users` table is empt
 
 ## AI Provider Settings
 
-Azure OpenAI is the default provider. Set `AI_PROVIDER=azure_openai` for the normal Azure path, or set `AI_PROVIDER=openai` locally when you only have a standard OpenAI API key. If Azure chat settings are incomplete but `OPENAI_API_KEY` is configured, the backend can resolve analysis and auto-title calls to OpenAI instead of failing on a missing Azure chat deployment.
+Set `AI_PROVIDER=azure_openai` or `AI_PROVIDER=openai` in `.env`. The backend always resolves the provider from `.env` — the frontend UI selector is informational only. If `AI_PROVIDER` is omitted, the backend auto-selects: OpenAI if `OPENAI_API_KEY` is set, otherwise Azure OpenAI.
 
 For Azure OpenAI, use:
 
@@ -86,29 +88,22 @@ AZURE_OPENAI_ENDPOINT=
 AZURE_OPENAI_API_KEY=
 AZURE_OPENAI_API_VERSION=2025-03-01-preview
 AZURE_OPENAI_CHAT_DEPLOYMENT=
-AZURE_OPENAI_TRANSCRIPTION_DEPLOYMENT=
 ```
 
 The backend also supports the existing aliases `AZURE_API_BASE`, `AZURE_API_KEY`, `AZURE_API_VERSION`, and `AZURE_DEPLOYMENT`.
 
-For standard OpenAI, use:
+**Audio transcription** uses WhisperX exclusively — the cloud Whisper API is no longer used. Configure it with:
 
 ```bash
-OPENAI_API_KEY=
-OPENAI_MODEL=gpt-4.1-mini
-OPENAI_TRANSCRIPTION_MODEL=whisper-1
+WHISPERX_MODEL=base          # tiny | base | small | medium | large-v2
+WHISPERX_DEVICE=cpu          # cpu | cuda
+WHISPERX_LANGUAGE=en
+WHISPERX_DIARIZE=false       # true requires HUGGINGFACE_TOKEN
 ```
 
-Transcription provider is set with `TRANSCRIPTION_PROVIDER`:
-
-- `whisperx` (recommended) — local WhisperX engine; produces sentence-level segments with optional speaker labels (`WHISPERX_DIARIZE=true` + `HUGGINGFACE_TOKEN`) and word-level timestamps. Default language is English (`WHISPERX_LANGUAGE=en`). Requires `uv add whisperx` in the backend.
-- `whisper_api` (default) — calls OpenAI Whisper API when `OPENAI_API_KEY` is set, or Azure transcription when `AZURE_OPENAI_TRANSCRIPTION_DEPLOYMENT` is configured. If neither is set, audio is saved and transcription is skipped.
-
-When an audio asset is uploaded (`asset_type=audio`), transcription starts automatically in the background and streams progress via the `GET /episodes/{id}/analysis-events` SSE endpoint using `transcription.*` event types.
+WhisperX is declared in `backend/pyproject.toml`; run `uv sync` after pulling dependency changes. When an audio asset is uploaded (`asset_type=audio`), WhisperX transcription starts automatically in the background. Progress and errors are streamed via `GET /episodes/{id}/analysis-events` using `transcription.*` SSE event types. WhisperX audio output is stored in `whisperx_segments`; pasted or uploaded text transcripts are stored in `transcript_segments`.
 
 Analysis uses provider-backed section-specialist LLM agents. Each enabled section receives the transcript, context, supporting documents, and section settings, then selects clips directly from that material. Provider errors or unusable LLM output fail the analysis and surface through the API/event stream.
-
-YouTube keyword suggestions use `YOUTUBE_API_KEY` when configured. If the key is blank, the backend returns deterministic mock suggestions so the UI can be reviewed before live API access is added. Optional settings are `YOUTUBE_REGION_CODE`, `YOUTUBE_RELEVANCE_LANGUAGE`, `YOUTUBE_SEARCH_DAYS`, and `YOUTUBE_REQUEST_TIMEOUT_SECONDS`.
 
 Langfuse traces for analysis include generation records named `llm_section_analysis`. When `LANGFUSE_CAPTURE_LLM_IO=true`, the trace input contains the exact system/user chat messages and prompt payload, and the output contains the raw assistant JSON, token usage, retry metadata, model, provider, and prompt version. Set `LANGFUSE_CAPTURE_LLM_IO=false` in sensitive environments to store hashes, lengths, and summaries instead of raw transcript/prompt text.
 

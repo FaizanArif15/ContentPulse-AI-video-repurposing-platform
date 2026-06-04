@@ -89,9 +89,9 @@ python scripts/seed_demo.py   # seeds a Dr. Seth demo episode
 | Layer | Path | Role |
 |---|---|---|
 | Entry | `main.py` | FastAPI app, CORS, lifespan startup (DB init, bootstrap admin) |
-| Routes | `api/routes.py` | ~30 endpoints: auth, episodes, assets, analysis, clips, rendering, exports |
+| Routes | `api/routes.py` | Auth, episodes, assets, transcripts, SSE events, analysis, clips, rendering, and exports |
 | Services | `services/` | Business logic — one file per concern |
-| Models | `models/entities.py` | 9 SQLAlchemy 2.0 ORM tables |
+| Models | `models/entities.py` | 11 SQLAlchemy 2.0 ORM tables |
 | Schemas | `schemas/api.py` | Pydantic v2 request/response models |
 | DB | `db/session.py` | `AsyncSession` dependency injected into routes |
 | Config | `core/config.py` | Pydantic `Settings` from env vars |
@@ -101,7 +101,9 @@ python scripts/seed_demo.py   # seeds a Dr. Seth demo episode
 - `analysis.py` — orchestrates the full analysis pipeline (calls `analysis_graph.py`)
 - `analysis_graph.py` — LangGraph workflow; one agent node per enabled platform section
 - `analysis_events.py` — Server-Sent Events stream for real-time analysis progress
-- `llm.py` — LLM provider abstraction (Azure OpenAI or OpenAI, selected by `AI_PROVIDER` env)
+- `audio_transcription.py` / `whisperx_transcription.py` — WhisperX audio transcription and word alignment
+- `media_analysis.py` — FFmpeg silence detection and clip boundary refinement
+- `llm.py` — LLM provider abstraction; provider is resolved from `.env` via `ai_clients.py` — never from the frontend request
 - `rendering.py` — FFmpeg subprocess calls for clip extraction
 - `exports.py` — ZIP bundle generation (clips, transcripts, metadata, PDF/DOCX manifests)
 - `observability.py` — Langfuse span wrappers
@@ -113,11 +115,11 @@ python scripts/seed_demo.py   # seeds a Dr. Seth demo episode
 - **`types.ts`** — TypeScript interfaces mirroring backend Pydantic schemas.
 - Vite proxy: all `/api` requests → backend (port 8100 in Docker, `VITE_PROXY_TARGET` locally).
 
-### Database (9 tables)
+### Database (11 tables)
 
-`users` → `episodes` (owner FK) → `episode_contexts`, `assets`, `transcript_segments`, `clip_candidates` → `clip_metadata`, `rendered_clips`, `export_packs`
+`users` → `episodes` (owner FK) → `episode_contexts`, `assets`, `transcript_segments`, `whisperx_segments`, `clip_candidates`, `export_packs`; `whisperx_segments` → `transcript_words`; `clip_candidates` → `clip_metadata`, `rendered_clips`.
 
-All tables have `created_at` / `updated_at`. User ownership enforced at the `episodes` level; downstream queries filter through episode ownership.
+All tables have `created_at` / `updated_at`. User ownership is enforced at the `episodes` level; downstream queries filter through episode ownership. Text transcript uploads populate `transcript_segments`; background WhisperX audio transcription populates `whisperx_segments` and `transcript_words`.
 
 ### Analysis Pipeline Flow
 
@@ -140,9 +142,10 @@ Copy `.env.example` to `.env`. Key variables:
 | Variable | Purpose |
 |---|---|
 | `DATABASE_URL` | Async Postgres URL (`postgresql+asyncpg://...`) |
-| `AI_PROVIDER` | `azure_openai` (default) or `openai` |
+| `AI_PROVIDER` | Authoritative provider (`azure_openai` or `openai`). Backend always reads from `.env` — frontend hint is ignored. Priority: (1) `AI_PROVIDER` if set and configured, (2) OpenAI if `OPENAI_API_KEY` present, (3) Azure OpenAI if fully configured, (4) default `azure_openai` |
+| `OPENAI_API_KEY` / `OPENAI_MODEL` | Required when `AI_PROVIDER=openai` or as auto-select fallback |
 | `AZURE_OPENAI_*` | Azure endpoint, key, deployment names |
-| `OPENAI_API_KEY` | Used when `AI_PROVIDER=openai` |
+| `WHISPERX_*` | WhisperX model, device, compute type, language, and diarization settings |
 | `AUTH_USERNAME` / `AUTH_PASSWORD` | Bootstrap admin credentials |
 | `AUTH_SESSION_SECRET` | JWT signing key |
 | `LANGFUSE_*` | Observability — public/secret key + host |

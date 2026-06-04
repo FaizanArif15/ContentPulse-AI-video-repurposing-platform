@@ -342,14 +342,14 @@
     .diagram-canvas {
       position: relative;
       width: 2420px;
-      height: 2200px;
+      height: 2520px;
     }
 
     .relationship-lines {
       position: absolute;
       inset: 0;
       width: 2420px;
-      height: 2200px;
+      height: 2520px;
       pointer-events: none;
       z-index: 0;
     }
@@ -752,8 +752,8 @@
         </div>
       </div>
       <div class="stats" aria-label="Schema summary">
-        <div class="stat"><strong>10</strong><span>tables</span></div>
-        <div class="stat"><strong>9</strong><span>foreign keys</span></div>
+        <div class="stat"><strong>11</strong><span>tables</span></div>
+        <div class="stat"><strong>11</strong><span>foreign keys</span></div>
         <div class="stat"><strong>1</strong><span>unique child link</span></div>
         <div class="stat"><strong>3</strong><span>workflow stages</span></div>
       </div>
@@ -778,7 +778,7 @@
     <section class="diagram-shell" aria-label="Entity relationship diagram">
       <div class="diagram-scroll">
         <div class="diagram-canvas">
-          <svg class="relationship-lines" viewBox="0 0 2420 2200" aria-hidden="true">
+          <svg class="relationship-lines" viewBox="0 0 2420 2520" aria-hidden="true">
             <defs>
               <marker id="arrow-auth" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto">
                 <path d="M2,2 L10,6 L2,10 Z" fill="#ff7f9f"></path>
@@ -817,8 +817,20 @@
 
             <path class="rel-line input" d="M860 1050 C920 1050 920 1335 980 1335" marker-end="url(#arrow-input)"></path>
             <g class="rel-label" transform="translate(880 1180)">
-              <rect width="98" height="25"></rect>
-              <text x="10" y="17">0..* segments</text>
+              <rect width="124" height="25"></rect>
+              <text x="10" y="17">0..* text segments</text>
+            </g>
+
+            <path class="rel-line input" d="M860 1090 C920 1090 920 1715 980 1715" marker-end="url(#arrow-input)"></path>
+            <g class="rel-label" transform="translate(872 1440)">
+              <rect width="112" height="25"></rect>
+              <text x="10" y="17">0..* whisperx</text>
+            </g>
+
+            <path class="rel-line input" d="M1162 1905 C1162 1938 1162 1955 1162 1980" marker-end="url(#arrow-input)"></path>
+            <g class="rel-label" transform="translate(1178 1930)">
+              <rect width="82" height="25"></rect>
+              <text x="10" y="17">0..* words</text>
             </g>
 
             <path class="rel-line analysis" d="M860 1010 C1075 1010 1245 920 1470 920" marker-end="url(#arrow-analysis)"></path>
@@ -861,7 +873,7 @@
             </ul>
           </article>
 
-          <article id="episodes" class="table-card" style="--tone: var(--core); --w: 360px; --h: 355px; left: 500px; top: 700px;" data-search="episodes core owner_user_id users title recording_date status created_at updated_at workflow parent">
+          <article id="episodes" class="table-card" style="--tone: var(--core); --w: 360px; --h: 385px; left: 500px; top: 700px;" data-search="episodes core owner_user_id users title recording_date status media_analysis_status created_at updated_at workflow parent media refinement">
             <div class="table-head"><h2 class="table-name">episodes</h2><span class="group">core</span></div>
             <p class="purpose">Primary episode record and parent for workflow data.</p>
             <ul class="columns">
@@ -870,6 +882,7 @@
               <li><span class="badge empty">.</span><span>title</span><span class="column-type">String(255)</span></li>
               <li><span class="badge empty">.</span><span>recording_date</span><span class="column-type">String(64)</span></li>
               <li><span class="badge empty">.</span><span>status</span><span class="column-type">String(64)</span></li>
+              <li><span class="badge empty">.</span><span>media_analysis_status</span><span class="column-type">String(64)</span></li>
               <li><span class="badge audit">ts</span><span>created_at</span><span class="column-type">DateTime(tz)</span></li>
               <li><span class="badge audit">ts</span><span>updated_at</span><span class="column-type">DateTime(tz)</span></li>
             </ul>
@@ -908,15 +921,46 @@
             </ul>
           </article>
 
-          <article id="transcript_segments" class="table-card" style="--tone: var(--input); --w: 365px; --h: 330px; left: 980px; top: 1150px;" data-search="transcript_segments episode_id start_seconds end_seconds text created_at updated_at timestamp transcript rows">
+          <article id="transcript_segments" class="table-card" style="--tone: var(--input); --w: 365px; --h: 355px; left: 980px; top: 1150px;" data-search="transcript_segments episode_id start_seconds end_seconds text speaker created_at updated_at timestamp parsed transcript text rows">
             <div class="table-head"><h2 class="table-name">transcript_segments</h2><span class="group">input</span></div>
-            <p class="purpose">Timestamped transcript rows for each episode.</p>
+            <p class="purpose">Parsed text transcript rows for each episode.</p>
             <ul class="columns">
               <li><span class="badge pk">pk</span><span>id</span><span class="column-type">String(36)</span></li>
               <li><span class="badge fk">fk</span><span>episode_id</span><span class="column-type">String(36)</span></li>
               <li><span class="badge idx">idx</span><span>start_seconds</span><span class="column-type">Float</span></li>
               <li><span class="badge empty">.</span><span>end_seconds</span><span class="column-type">Float</span></li>
               <li><span class="badge empty">.</span><span>text</span><span class="column-type">Text</span></li>
+              <li><span class="badge empty">.</span><span>speaker</span><span class="column-type">String(255)</span></li>
+              <li><span class="badge audit">ts</span><span>created_at</span><span class="column-type">DateTime(tz)</span></li>
+              <li><span class="badge audit">ts</span><span>updated_at</span><span class="column-type">DateTime(tz)</span></li>
+            </ul>
+          </article>
+
+          <article id="whisperx_segments" class="table-card" style="--tone: var(--input); --w: 365px; --h: 370px; left: 980px; top: 1535px;" data-search="whisperx_segments episode_id start_seconds end_seconds text speaker created_at updated_at whisperx audio transcription segments diarization">
+            <div class="table-head"><h2 class="table-name">whisperx_segments</h2><span class="group">input</span></div>
+            <p class="purpose">Dedicated WhisperX audio transcription segments.</p>
+            <ul class="columns">
+              <li><span class="badge pk">pk</span><span>id</span><span class="column-type">String(36)</span></li>
+              <li><span class="badge fk">fk</span><span>episode_id</span><span class="column-type">String(36)</span></li>
+              <li><span class="badge idx">idx</span><span>start_seconds</span><span class="column-type">Float</span></li>
+              <li><span class="badge empty">.</span><span>end_seconds</span><span class="column-type">Float</span></li>
+              <li><span class="badge empty">.</span><span>text</span><span class="column-type">Text</span></li>
+              <li><span class="badge empty">.</span><span>speaker</span><span class="column-type">String(255)</span></li>
+              <li><span class="badge audit">ts</span><span>created_at</span><span class="column-type">DateTime(tz)</span></li>
+              <li><span class="badge audit">ts</span><span>updated_at</span><span class="column-type">DateTime(tz)</span></li>
+            </ul>
+          </article>
+
+          <article id="transcript_words" class="table-card" style="--tone: var(--input); --w: 365px; --h: 360px; left: 980px; top: 1980px;" data-search="transcript_words episode_id whisperx_segment_id word start_seconds end_seconds created_at updated_at word timestamps alignment">
+            <div class="table-head"><h2 class="table-name">transcript_words</h2><span class="group">input</span></div>
+            <p class="purpose">Word-level WhisperX alignment timestamps.</p>
+            <ul class="columns">
+              <li><span class="badge pk">pk</span><span>id</span><span class="column-type">String(36)</span></li>
+              <li><span class="badge fk">fk</span><span>episode_id</span><span class="column-type">String(36)</span></li>
+              <li><span class="badge fk">fk</span><span>whisperx_segment_id</span><span class="column-type">String(36)</span></li>
+              <li><span class="badge empty">.</span><span>word</span><span class="column-type">String(512)</span></li>
+              <li><span class="badge empty">.</span><span>start_seconds</span><span class="column-type">Float</span></li>
+              <li><span class="badge empty">.</span><span>end_seconds</span><span class="column-type">Float</span></li>
               <li><span class="badge audit">ts</span><span>created_at</span><span class="column-type">DateTime(tz)</span></li>
               <li><span class="badge audit">ts</span><span>updated_at</span><span class="column-type">DateTime(tz)</span></li>
             </ul>
@@ -1006,6 +1050,9 @@
               <tr data-search="episodes episode_contexts episode_id cascade one context unique"><td><code>episodes.id</code></td><td><code>episode_contexts.episode_id</code></td><td><code>episode_id</code></td><td>One episode -> zero or one context, enforced by unique FK.</td><td><code>ON DELETE CASCADE</code></td></tr>
               <tr data-search="episodes assets episode_id cascade media files"><td><code>episodes.id</code></td><td><code>assets.episode_id</code></td><td><code>episode_id</code></td><td>One episode -> zero or many assets.</td><td><code>ON DELETE CASCADE</code></td></tr>
               <tr data-search="episodes transcript_segments episode_id cascade transcript segments"><td><code>episodes.id</code></td><td><code>transcript_segments.episode_id</code></td><td><code>episode_id</code></td><td>One episode -> zero or many transcript segments.</td><td><code>ON DELETE CASCADE</code></td></tr>
+              <tr data-search="episodes whisperx_segments episode_id cascade whisperx audio transcription segments"><td><code>episodes.id</code></td><td><code>whisperx_segments.episode_id</code></td><td><code>episode_id</code></td><td>One episode -> zero or many WhisperX audio segments.</td><td><code>ON DELETE CASCADE</code></td></tr>
+              <tr data-search="episodes transcript_words episode_id cascade word timestamps"><td><code>episodes.id</code></td><td><code>transcript_words.episode_id</code></td><td><code>episode_id</code></td><td>One episode -> zero or many aligned word timestamps.</td><td><code>ON DELETE CASCADE</code></td></tr>
+              <tr data-search="whisperx_segments transcript_words whisperx_segment_id set null parent segment words"><td><code>whisperx_segments.id</code></td><td><code>transcript_words.whisperx_segment_id</code></td><td><code>whisperx_segment_id</code></td><td>One WhisperX segment -> zero or many aligned words.</td><td><code>ON DELETE SET NULL</code></td></tr>
               <tr data-search="episodes clip_candidates episode_id cascade clips"><td><code>episodes.id</code></td><td><code>clip_candidates.episode_id</code></td><td><code>episode_id</code></td><td>One episode -> zero or many clip candidates.</td><td><code>ON DELETE CASCADE</code></td></tr>
               <tr data-search="episodes export_packs episode_id cascade exports zip"><td><code>episodes.id</code></td><td><code>export_packs.episode_id</code></td><td><code>episode_id</code></td><td>One episode -> zero or many export packs.</td><td><code>ON DELETE CASCADE</code></td></tr>
               <tr data-search="clip_candidates clip_metadata clip_id cascade metadata"><td><code>clip_candidates.id</code></td><td><code>clip_metadata.clip_id</code></td><td><code>clip_id</code></td><td>One clip -> zero or many metadata rows.</td><td><code>ON DELETE CASCADE</code></td></tr>
@@ -1018,9 +1065,9 @@
       <aside class="panel">
         <h2>Architecture Notes</h2>
         <div class="card-list">
-          <p><strong>Workflow spine:</strong> <code>users</code> own <code>episodes</code>; episodes collect inputs, context, clips, and exports.</p>
-          <p><strong>Clip timing:</strong> each <code>clip_candidates</code> row stores start/end seconds; duration is computed in the API and render pipeline.</p>
-          <p><strong>One-to-one child table:</strong> <code>episode_contexts.episode_id</code> is a unique foreign key.</p>
+          <p><strong>Workflow spine:</strong> <code>users</code> own <code>episodes</code>; episodes collect inputs, context, clips, renders, and exports.</p>
+          <p><strong>Transcript split:</strong> text transcript uploads use <code>transcript_segments</code>; background WhisperX audio uses <code>whisperx_segments</code> and <code>transcript_words</code>.</p>
+          <p><strong>Clip timing:</strong> each <code>clip_candidates</code> row stores start/end seconds; <code>episodes.media_analysis_status</code> tracks FFmpeg boundary refinement.</p>
           <p><strong>Cascade cleanup:</strong> deleting an episode removes child workflow data. Deleting a user only clears <code>episodes.owner_user_id</code>.</p>
         </div>
       </aside>
