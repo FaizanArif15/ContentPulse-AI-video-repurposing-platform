@@ -45,6 +45,8 @@ from app.schemas.api import (
     EpisodeRead,
     EpisodeUpdate,
     ExportPackRead,
+    KeywordSuggestionRequest,
+    KeywordSuggestionResponse,
     RenderRequest,
     TranscriptSegmentRead,
     TranscriptSegmentsResponse,
@@ -53,7 +55,7 @@ from app.schemas.api import (
     TranscriptWordsResponse,
 )
 from app.core.config import get_settings
-from app.services.ai_clients import provider_status
+from app.services.ai_clients import effective_chat_provider, provider_status
 from app.services.analysis import SUPPORTING_DOCUMENT_ASSET_TYPES, analyze_episode
 from app.services.analysis_events import (
     analysis_event_stream,
@@ -86,8 +88,13 @@ from app.services.llm_files import (
 from app.services.observability import langfuse_status
 from app.services.rendering import RenderPreconditionError, render_clip
 from app.services.transcripts import parse_transcript
+from app.services.youtube_keywords import suggest_keywords_for_clip
 
 router = APIRouter()
+
+
+def _effective_chat_provider(requested_provider: str) -> str:
+    return effective_chat_provider(get_settings(), requested_provider)
 
 
 @router.get("/health")
@@ -366,6 +373,7 @@ async def auto_title_episode(
         logger.warning("Cannot auto-title episode, episode not found episode_id={}", episode_id)
         raise HTTPException(status_code=404, detail="Episode not found")
 
+    provider = _effective_chat_provider(payload.ai_provider)
     context = await _episode_context(session, episode_id)
     transcript_result = await session.execute(
         select(TranscriptSegment)
@@ -377,7 +385,7 @@ async def auto_title_episode(
         episode,
         context,
         transcript_result.scalars().all(),
-        payload.ai_provider,
+        provider,
     )
     episode.title = title
     await session.commit()
@@ -831,6 +839,9 @@ async def analyze(
     if await _get_owned_episode(session, episode_id, _current_owner_user_id(request)) is None:
         logger.warning("Analysis rejected, episode not found episode_id={}", episode_id)
         raise HTTPException(status_code=404, detail="Episode not found")
+    provider = _effective_chat_provider(payload.ai_provider)
+    if provider != payload.ai_provider:
+        payload = payload.model_copy(update={"ai_provider": provider})
     logger.info(
         "Analysis requested episode_id={} provider={} sections={}",
         episode_id,
@@ -956,6 +967,33 @@ async def get_clip(
         raise HTTPException(status_code=404, detail="Clip not found")
     logger.debug("Fetched clip clip_id={}", clip_id)
     return _clip_read(clip)
+
+
+@router.post("/clips/{clip_id}/keyword-suggestions", response_model=KeywordSuggestionResponse)
+async def suggest_clip_keywords(
+    clip_id: str,
+    payload: KeywordSuggestionRequest,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+) -> KeywordSuggestionResponse:
+    clip = await _get_owned_clip(
+        session,
+        clip_id,
+        _current_owner_user_id(request),
+        include_details=True,
+    )
+    if clip is None:
+        logger.warning("Keyword suggestions rejected, clip not found clip_id={}", clip_id)
+        raise HTTPException(status_code=404, detail="Clip not found")
+    context = await _episode_context(session, clip.episode_id)
+    suggestions = await suggest_keywords_for_clip(clip, context, payload)
+    logger.info(
+        "Keyword suggestions generated clip_id={} source={} keyword_count={}",
+        clip_id,
+        suggestions.source,
+        len(suggestions.seo_keywords),
+    )
+    return suggestions
 
 
 @router.patch("/clips/{clip_id}/status", response_model=ClipRead)

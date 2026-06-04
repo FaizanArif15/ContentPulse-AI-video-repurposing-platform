@@ -72,6 +72,16 @@ export type AuthProfilePayload = {
   new_password?: string;
 };
 
+export type AiProvider = "azure_openai" | "openai";
+
+export type AiProviderStatus = {
+  default_provider: AiProvider;
+  providers: AiProvider[];
+  azure_openai_configured: boolean;
+  azure_openai_transcription_configured: boolean;
+  openai_configured: boolean;
+};
+
 export type Clip = {
   id: string;
   episode_id: string;
@@ -86,6 +96,27 @@ export type Clip = {
   rendered_clips: RenderedClip[];
 };
 
+export type KeywordSuggestionItem = {
+  term: string;
+  score: number;
+  sources: string[];
+  reason: string;
+};
+
+export type KeywordSuggestionResponse = {
+  clip_id: string;
+  query: string;
+  source: string;
+  region_code: string;
+  relevance_language: string;
+  seo_keywords: KeywordSuggestionItem[];
+  youtube_tags: string[];
+  hashtags: string[];
+  related_video_count: number;
+  related_video_titles: string[];
+  warning?: string | null;
+};
+
 export type AnalysisSectionKey = "tiktok" | "instagram_reels" | "youtube_shorts" | "linkedin" | "highlights";
 
 export type AnalysisSectionConfig = {
@@ -96,7 +127,7 @@ export type AnalysisSectionConfig = {
 };
 
 export type AnalysisPayload = {
-  ai_provider: "azure_openai" | "openai";
+  ai_provider: AiProvider;
   custom_instructions?: string | null;
   sections: Record<AnalysisSectionKey, AnalysisSectionConfig>;
 };

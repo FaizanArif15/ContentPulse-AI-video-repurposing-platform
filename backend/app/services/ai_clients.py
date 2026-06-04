@@ -8,20 +8,28 @@ from app.core.config import Settings
 
 
 def provider_status(settings: Settings) -> dict[str, Any]:
+    azure_openai_configured = bool(
+        settings.resolved_azure_openai_endpoint
+        and settings.resolved_azure_openai_api_key
+        and settings.resolved_azure_openai_chat_deployment
+    )
+    openai_configured = bool(settings.openai_api_key)
+    default_provider = settings.ai_provider
+    if default_provider == "azure_openai" and not azure_openai_configured and openai_configured:
+        default_provider = "openai"
+    elif default_provider == "openai" and not openai_configured and azure_openai_configured:
+        default_provider = "azure_openai"
+
     status = {
-        "default_provider": settings.ai_provider,
+        "default_provider": default_provider,
         "providers": settings.ai_provider_options,
-        "azure_openai_configured": bool(
-            settings.resolved_azure_openai_endpoint
-            and settings.resolved_azure_openai_api_key
-            and settings.resolved_azure_openai_chat_deployment
-        ),
+        "azure_openai_configured": azure_openai_configured,
         "azure_openai_transcription_configured": bool(
             settings.resolved_azure_openai_endpoint
             and settings.resolved_azure_openai_api_key
             and settings.resolved_azure_openai_transcription_deployment
         ),
-        "openai_configured": bool(settings.openai_api_key),
+        "openai_configured": openai_configured,
     }
     logger.debug(
         "Provider status default_provider={} azure_configured={} openai_configured={}",
@@ -30,6 +38,19 @@ def provider_status(settings: Settings) -> dict[str, Any]:
         status["openai_configured"],
     )
     return status
+
+
+def effective_chat_provider(settings: Settings, requested_provider: str | None = None) -> str:
+    """Return a chat provider that is actually configured for analysis calls."""
+    status = provider_status(settings)
+    selected = requested_provider or status["default_provider"]
+    if selected == "azure_openai" and not status["azure_openai_configured"] and status["openai_configured"]:
+        logger.info("Switching chat provider from Azure OpenAI to OpenAI because Azure chat is not configured")
+        return "openai"
+    if selected == "openai" and not status["openai_configured"] and status["azure_openai_configured"]:
+        logger.info("Switching chat provider from OpenAI to Azure OpenAI because OpenAI is not configured")
+        return "azure_openai"
+    return selected
 
 
 def make_chat_client(settings: Settings, provider: str | None = None):

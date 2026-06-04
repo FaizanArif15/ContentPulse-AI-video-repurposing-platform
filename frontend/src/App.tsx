@@ -24,6 +24,7 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
+  Tags,
   Trash2,
   Upload,
   UserRound,
@@ -33,12 +34,15 @@ import {
 import aidxLogo from "./assets/aidx-logo.png";
 import { ApiError, api } from "./lib/api";
 import type {
+  AiProvider,
+  AiProviderStatus,
   AnalysisEvent,
   AnalysisPayload,
   AnalysisSectionKey,
   AuthSession,
   Clip,
   Episode,
+  KeywordSuggestionResponse,
   RenderedClip
 } from "./types";
 
@@ -151,6 +155,15 @@ function formatDurationRange(minSeconds: number | null, maxSeconds: number | nul
     return `${minSeconds / 60}-${maxSeconds / 60}m`;
   }
   return `${minSeconds}-${maxSeconds}s`;
+}
+
+function aiProviderLabel(provider: AiProvider) {
+  return provider === "openai" ? "OpenAI" : "Azure OpenAI";
+}
+
+function aiProviderConfigured(status: AiProviderStatus | null, provider: AiProvider) {
+  if (!status) return null;
+  return provider === "openai" ? status.openai_configured : status.azure_openai_configured;
 }
 
 type DropdownOption = {
@@ -305,8 +318,12 @@ export default function App() {
   const [documentInputKey, setDocumentInputKey] = useState(0);
   const [renderTypes, setRenderTypes] = useState<string[]>([]);
   const [renderError, setRenderError] = useState("");
+  const [keywordSuggestions, setKeywordSuggestions] = useState<KeywordSuggestionResponse | null>(null);
+  const [keywordError, setKeywordError] = useState("");
   const [sectionFilter, setSectionFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [aiProvider, setAiProvider] = useState<AiProvider>(DEFAULT_AI_PROVIDER);
+  const [aiProviderStatus, setAiProviderStatus] = useState<AiProviderStatus | null>(null);
   const [analysis, setAnalysis] = useState<AnalysisPayload>({
     ai_provider: DEFAULT_AI_PROVIDER,
     custom_instructions: "",
@@ -330,6 +347,7 @@ export default function App() {
         storeAuthSession(verifiedSession);
         setAuthSession(verifiedSession);
         setAuthChecked(true);
+        loadAiProviders();
         loadEpisodes();
       })
       .catch((error) => {
@@ -406,6 +424,8 @@ export default function App() {
   );
   useEffect(() => {
     setRenderError("");
+    setKeywordError("");
+    setKeywordSuggestions(null);
   }, [selectedClip?.id]);
 
   // Poll episode list while media refinement is running so the badge and
@@ -426,6 +446,7 @@ export default function App() {
   const transcriptReady = Boolean(selectedEpisode?.transcript_segment_count);
   const hasMediaAsset = Boolean(selectedEpisode?.media_asset_count);
   const hasSelectedOutputSection = Object.values(analysis.sections).some((section) => section.enabled);
+  const selectedAiProviderConfigured = aiProviderConfigured(aiProviderStatus, aiProvider);
   const canAnalyze = Boolean(selectedEpisodeId && transcriptReady && hasSelectedOutputSection && !busy);
   const canUploadTranscript = Boolean(selectedEpisodeId && !busy && (transcriptFile || transcriptText.trim()));
   const canUploadDocuments = Boolean(selectedEpisodeId && !busy && documentFiles.length);
@@ -589,6 +610,8 @@ export default function App() {
     setSelectedClipId("");
     closeAnalysisEventStream();
     setAnalysisEvent(null);
+    setAiProvider(DEFAULT_AI_PROVIDER);
+    setAiProviderStatus(null);
     setBusy("");
   }
 
@@ -728,6 +751,27 @@ export default function App() {
       if (handleAuthFailure(error)) return;
       console.error(error instanceof Error ? error.message : "Unable to load episodes");
     }
+  }
+
+  async function loadAiProviders() {
+    try {
+      const status = await api.aiProviders();
+      const provider = resolveAiProvider(status);
+      setAiProviderStatus(status);
+      setAiProvider(provider);
+      setAnalysis((current) => ({ ...current, ai_provider: provider }));
+    } catch (error) {
+      if (handleAuthFailure(error)) return;
+      console.error(error instanceof Error ? error.message : "Unable to load AI provider status");
+    }
+  }
+
+  function resolveAiProvider(status: AiProviderStatus): AiProvider {
+    if (status.default_provider === "openai" && status.openai_configured) return "openai";
+    if (status.default_provider === "azure_openai" && status.azure_openai_configured) return "azure_openai";
+    if (status.openai_configured) return "openai";
+    if (status.azure_openai_configured) return "azure_openai";
+    return status.default_provider ?? DEFAULT_AI_PROVIDER;
   }
 
   function mergeEpisode(updatedEpisode: Episode) {
@@ -907,7 +951,7 @@ export default function App() {
     setEpisodeDetailsBusy(true);
     setEpisodeDetailsMessage("");
     try {
-      const updated = await api.autoTitleEpisode(selectedEpisodeId, DEFAULT_AI_PROVIDER);
+      const updated = await api.autoTitleEpisode(selectedEpisodeId, aiProvider);
       mergeEpisode(updated);
       setEpisodeDetailsForm((current) => ({ ...current, title: updated.title }));
       setEpisodeDetailsTone("success");
@@ -1010,7 +1054,7 @@ export default function App() {
   function analysisPayload(): AnalysisPayload {
     return {
       ...analysis,
-      ai_provider: DEFAULT_AI_PROVIDER
+      ai_provider: aiProvider
     };
   }
 
@@ -1023,6 +1067,23 @@ export default function App() {
         await loadClips();
       }
     );
+  }
+
+  async function suggestKeywords(clip: Clip) {
+    setBusy("Keywords");
+    setKeywordError("");
+    try {
+      const suggestions = await api.keywordSuggestions(clip.id, {
+        max_keywords: 12,
+        max_videos: 8
+      });
+      setKeywordSuggestions(suggestions);
+    } catch (error) {
+      if (handleAuthFailure(error)) return;
+      setKeywordError(error instanceof Error ? error.message : "Unable to suggest keywords");
+    } finally {
+      setBusy("");
+    }
   }
 
   async function deleteOutput(clip: Clip) {
@@ -1611,6 +1672,25 @@ export default function App() {
                 placeholder="Focus on AI governance, avoid salesy outputs"
               />
             </label>
+            <div
+              className={`provider-status ${
+                selectedAiProviderConfigured === false
+                  ? "missing"
+                  : selectedAiProviderConfigured
+                    ? "ready"
+                    : "checking"
+              }`}
+            >
+              <KeyRound size={14} />
+              <span>{aiProviderLabel(aiProvider)}</span>
+              <small>
+                {selectedAiProviderConfigured === null
+                  ? "Checking"
+                  : selectedAiProviderConfigured
+                    ? "Configured"
+                    : "Missing key"}
+              </small>
+            </div>
             <button className="analysis-run-button" onClick={analyzeEpisode} disabled={!canAnalyze}>
               <WandSparkles size={16} />
               Run Analysis
@@ -1721,6 +1801,83 @@ export default function App() {
                       <small>{item.hashtags.join(" ")}</small>
                     </article>
                   ))}
+                </div>
+
+                <div className="keyword-panel">
+                  <div className="keyword-panel-head">
+                    <div className="section-kicker">
+                      <Tags size={15} />
+                      YouTube keywords
+                    </div>
+                    <button
+                      className="secondary"
+                      onClick={() => suggestKeywords(selectedClip)}
+                      disabled={Boolean(busy)}
+                    >
+                      {busy === "Keywords" ? (
+                        <>
+                          <Loader2 size={16} className="spin" />
+                          Suggesting
+                        </>
+                      ) : (
+                        <>
+                          <Tags size={16} />
+                          Suggest
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  {keywordError && (
+                    <p className="render-error" role="alert">
+                      {keywordError}
+                    </p>
+                  )}
+                  {keywordSuggestions && (
+                    <div className="keyword-results">
+                      <div className="keyword-source-row">
+                        <span className={`keyword-source ${keywordSuggestions.source}`}>
+                          {keywordSuggestions.source}
+                        </span>
+                        <small>{keywordSuggestions.query}</small>
+                      </div>
+                      {keywordSuggestions.warning && (
+                        <div className="status-line warning">{keywordSuggestions.warning}</div>
+                      )}
+                      <div className="keyword-groups">
+                        <div>
+                          <strong>SEO keywords</strong>
+                          <div className="keyword-chip-grid">
+                            {keywordSuggestions.seo_keywords.map((item) => (
+                              <span key={item.term} className="keyword-chip" title={item.reason}>
+                                {item.term}
+                                <small>{Math.round(item.score * 100)}%</small>
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                        <div>
+                          <strong>YouTube tags</strong>
+                          <div className="keyword-chip-grid compact">
+                            {keywordSuggestions.youtube_tags.map((tag) => (
+                              <span key={tag} className="keyword-chip secondary-chip">
+                                {tag}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                        <div>
+                          <strong>Hashtags</strong>
+                          <div className="keyword-chip-grid compact">
+                            {keywordSuggestions.hashtags.map((tag) => (
+                              <span key={tag} className="keyword-chip hashtag-chip">
+                                {tag}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="render-options">
