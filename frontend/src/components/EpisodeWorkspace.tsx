@@ -292,6 +292,7 @@ export function EpisodeWorkspace({
                   <strong>Audio</strong>
                 </div>
                 <input
+                  key={`${selectedEpisodeId}-audio`}
                   type="file"
                   accept="audio/*"
                   onChange={(event) => setAudioAssetFile(event.currentTarget.files?.[0] ?? null)}
@@ -320,6 +321,7 @@ export function EpisodeWorkspace({
                   <strong>Video</strong>
                 </div>
                 <input
+                  key={`${selectedEpisodeId}-video`}
                   type="file"
                   accept="video/*"
                   onChange={(event) => setVideoAssetFile(event.currentTarget.files?.[0] ?? null)}
@@ -339,7 +341,7 @@ export function EpisodeWorkspace({
             </div>
             <div className="upload-row">
               <input
-                key={documentInputKey}
+                key={`${selectedEpisodeId}-documents-${documentInputKey}`}
                 type="file"
                 multiple
                 accept={DOCUMENT_ACCEPT}
@@ -373,6 +375,7 @@ export function EpisodeWorkspace({
               />
             </label>
             <input
+              key={`${selectedEpisodeId}-transcript`}
               type="file"
               accept={TRANSCRIPT_ACCEPT}
               onChange={(event) => setTranscriptFile(event.currentTarget.files?.[0] ?? null)}

@@ -195,6 +195,12 @@ export default function App() {
     closeTranscriptionEventStream();
     setAnalysisEvent(null);
     setTranscriptionEvent(null);
+    setTranscriptText("");
+    setTranscriptFile(null);
+    setAudioAssetFile(null);
+    setVideoAssetFile(null);
+    setDocumentFiles([]);
+    setDocumentInputKey((key) => key + 1);
   }, [selectedEpisodeId]);
 
   const selectedEpisode = useMemo(
