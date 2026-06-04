@@ -52,6 +52,8 @@ type EpisodeWorkspaceProps = {
   groupedOutputs: GroupedOutputSection[];
   approvedCount: number;
   rejectedCount: number;
+  episodeTitle: string;
+  setEpisodeTitle: Dispatch<SetStateAction<string>>;
   contextForm: EpisodeContextForm;
   setContextForm: Dispatch<SetStateAction<EpisodeContextForm>>;
   transcriptText: string;
@@ -114,6 +116,8 @@ export function EpisodeWorkspace({
   groupedOutputs,
   approvedCount,
   rejectedCount,
+  episodeTitle,
+  setEpisodeTitle,
   contextForm,
   setContextForm,
   transcriptText,
@@ -166,12 +170,18 @@ export function EpisodeWorkspace({
   return (
     <>
       <header className="topbar">
-        <div>
+        <div className="topbar-copy">
           <span className="eyebrow">
             <Radio size={14} />
             Review Operations
           </span>
-          <h1>{selectedEpisode.title}</h1>
+          <input
+            className="topbar-title-input"
+            value={episodeTitle}
+            onChange={(event) => setEpisodeTitle(event.target.value)}
+            aria-label="Episode title"
+            placeholder="Untitled episode"
+          />
           <p>{selectedEpisode.context?.guest_name ?? "Create or select an episode"}</p>
         </div>
         <div className="topbar-actions">

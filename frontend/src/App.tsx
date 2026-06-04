@@ -93,6 +93,7 @@ export default function App() {
     title: "",
     recording_date: ""
   });
+  const [episodeTitleForm, setEpisodeTitleForm] = useState("");
   const [loginError, setLoginError] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
   const [episodes, setEpisodes] = useState<Episode[]>([]);
@@ -203,6 +204,7 @@ export default function App() {
   useEffect(() => {
     if (!selectedEpisode) {
       setEpisodeDetailsForm({ title: "", recording_date: "" });
+      setEpisodeTitleForm("");
       setContextForm(emptyContext);
       return;
     }
@@ -210,6 +212,7 @@ export default function App() {
       title: selectedEpisode.title,
       recording_date: selectedEpisode.recording_date ?? ""
     });
+    setEpisodeTitleForm(selectedEpisode.title);
     setContextForm({
       guest_name: selectedEpisode.context?.guest_name ?? "",
       guest_role: selectedEpisode.context?.guest_role ?? "",
@@ -321,7 +324,7 @@ export default function App() {
   function openEpisodeDetails() {
     if (!selectedEpisode) return;
     setEpisodeDetailsForm({
-      title: selectedEpisode.title,
+      title: episodeTitleForm.trim() || selectedEpisode.title,
       recording_date: selectedEpisode.recording_date ?? ""
     });
     setEpisodeDetailsTone("success");
@@ -730,6 +733,7 @@ export default function App() {
         recording_date: episodeDetailsForm.recording_date.trim() || null
       });
       mergeEpisode(updated);
+      setEpisodeTitleForm(updated.title);
       setEpisodeDetailsTone("success");
       setEpisodeDetailsMessage("Episode details saved.");
     } catch (error) {
@@ -749,6 +753,7 @@ export default function App() {
       const updated = await api.autoTitleEpisode(selectedEpisodeId, aiProvider);
       mergeEpisode(updated);
       setEpisodeDetailsForm((current) => ({ ...current, title: updated.title }));
+      setEpisodeTitleForm(updated.title);
       setEpisodeDetailsTone("success");
       setEpisodeDetailsMessage("Episode title generated.");
     } catch (error) {
@@ -763,7 +768,17 @@ export default function App() {
   function saveContext(event: FormEvent) {
     event.preventDefault();
     if (!selectedEpisodeId) return;
-    run("Context", () => api.saveContext(selectedEpisodeId, contextForm), loadEpisodes);
+    const title = episodeTitleForm.trim() || "Untitled episode";
+    run(
+      "Context",
+      async () => {
+        if (selectedEpisode && title !== selectedEpisode.title) {
+          await api.updateEpisode(selectedEpisodeId, { title });
+        }
+        await api.saveContext(selectedEpisodeId, contextForm);
+      },
+      loadEpisodes
+    );
   }
 
   function uploadTranscript(event: FormEvent) {
@@ -1188,6 +1203,8 @@ export default function App() {
             groupedOutputs={groupedOutputs}
             approvedCount={approvedCount}
             rejectedCount={rejectedCount}
+            episodeTitle={episodeTitleForm}
+            setEpisodeTitle={setEpisodeTitleForm}
             contextForm={contextForm}
             setContextForm={setContextForm}
             transcriptText={transcriptText}

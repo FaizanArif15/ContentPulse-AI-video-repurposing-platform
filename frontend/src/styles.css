@@ -568,12 +568,44 @@ label {
   z-index: 1;
 }
 
+.topbar-copy {
+  flex: 1;
+  min-width: 0;
+}
+
 .topbar h1 {
   color: #fff;
   font-size: 24px;
   line-height: 1.15;
   margin: 0;
   max-width: 980px;
+}
+
+.topbar-title-input {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.18);
+  box-sizing: border-box;
+  color: #fff;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.15;
+  margin-top: 4px;
+  max-width: 980px;
+  min-height: 38px;
+  min-width: 0;
+  padding: 5px 8px;
+  text-overflow: ellipsis;
+  width: 100%;
+}
+
+.topbar-title-input::placeholder {
+  color: rgba(255, 255, 255, 0.58);
+}
+
+.topbar-title-input:focus {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(220, 207, 255, 0.78);
+  box-shadow: 0 0 0 3px rgba(138, 77, 255, 0.22);
 }
 
 .topbar p {
@@ -689,6 +721,10 @@ label {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.topbar-actions {
+  flex: 0 0 auto;
 }
 
 .custom-dropdown {
@@ -1227,6 +1263,7 @@ label {
 
 .episode-card-main {
   align-items: start;
+  align-content: start;
   background: transparent;
   border: 0;
   color: inherit;
@@ -1237,6 +1274,7 @@ label {
   min-width: 0;
   padding: 0;
   text-align: left;
+  width: 100%;
   white-space: normal;
 }
 
@@ -1247,8 +1285,16 @@ label {
 }
 
 .episode-card-main strong {
+  display: -webkit-box;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.25;
+  max-height: 2.5em;
   overflow: hidden;
+  overflow-wrap: anywhere;
   text-overflow: ellipsis;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .episode-delete-button {
@@ -1964,6 +2010,10 @@ label {
 
   .topbar h1 {
     font-size: 22px;
+  }
+
+  .topbar-title-input {
+    font-size: 19px;
   }
 
   .metrics-strip,
