@@ -944,7 +944,7 @@ label {
 .metrics-strip {
   display: grid;
   gap: 8px;
-  grid-template-columns: repeat(2, minmax(160px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   margin-bottom: 10px;
 }
 
@@ -954,6 +954,7 @@ label {
   border: 1px solid var(--line);
   border-radius: 8px;
   box-shadow: 0 10px 22px rgba(21, 8, 33, 0.055);
+  min-width: 0;
   padding: 9px 10px;
   position: relative;
 }
@@ -2049,7 +2050,6 @@ label {
     font-size: 19px;
   }
 
-  .metrics-strip,
   .dashboard-stat-grid,
   .two-col,
   .toggle-grid,
@@ -2057,6 +2057,24 @@ label {
   .section-grid,
   .metadata-tabs {
     grid-template-columns: 1fr;
+  }
+
+  .metrics-strip {
+    gap: 6px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .metrics-strip div {
+    padding: 8px 8px 8px 10px;
+  }
+
+  .metrics-strip span {
+    font-size: 18px;
+  }
+
+  .metrics-strip small {
+    font-size: 11px;
+    white-space: nowrap;
   }
 
   .asset-upload-row {
@@ -2104,7 +2122,6 @@ label {
 }
 
 @media (max-width: 760px) and (min-width: 521px) {
-  .metrics-strip,
   .dashboard-stat-grid,
   .two-col,
   .toggle-grid,
