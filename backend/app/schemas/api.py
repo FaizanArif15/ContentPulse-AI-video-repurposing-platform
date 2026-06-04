@@ -123,6 +123,33 @@ class RenderRequest(BaseModel):
     render_types: list[Literal["video", "audio"]] = Field(default_factory=list)
 
 
+class KeywordSuggestionRequest(BaseModel):
+    query: str | None = Field(default=None, max_length=200)
+    max_keywords: int = Field(default=12, ge=3, le=30)
+    max_videos: int = Field(default=8, ge=1, le=25)
+
+
+class KeywordSuggestionItem(BaseModel):
+    term: str
+    score: float
+    sources: list[str]
+    reason: str
+
+
+class KeywordSuggestionResponse(BaseModel):
+    clip_id: str
+    query: str
+    source: str
+    region_code: str
+    relevance_language: str
+    seo_keywords: list[KeywordSuggestionItem]
+    youtube_tags: list[str]
+    hashtags: list[str]
+    related_video_count: int
+    related_video_titles: list[str]
+    warning: str | None = None
+
+
 class MetadataRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

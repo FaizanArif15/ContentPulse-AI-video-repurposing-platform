@@ -1,4 +1,5 @@
 import type {
+  AiProviderStatus,
   AnalysisPayload,
   AnalysisResult,
   AuthProfilePayload,
@@ -6,6 +7,7 @@ import type {
   AuthUser,
   Clip,
   Episode,
+  KeywordSuggestionResponse,
   RenderedClip
 } from "../types";
 
@@ -122,6 +124,7 @@ export const api = {
   updateProfile: (payload: AuthProfilePayload) =>
     request<AuthSession>("/auth/me", { method: "PATCH", body: JSON.stringify(payload) }),
   logout: () => request<{ status: string }>("/auth/logout", { method: "POST" }),
+  aiProviders: () => request<AiProviderStatus>("/ai/providers"),
   episodes: () => request<Episode[]>("/episodes"),
   createEpisode: (payload: Partial<Episode>) =>
     request<Episode>("/episodes", { method: "POST", body: JSON.stringify(payload) }),
@@ -156,6 +159,11 @@ export const api = {
     }),
   deleteClip: (clipId: string) =>
     request<{ status: string; clip_id: string }>(`/clips/${clipId}`, { method: "DELETE" }),
+  keywordSuggestions: (clipId: string, payload: { query?: string; max_keywords?: number; max_videos?: number }) =>
+    request<KeywordSuggestionResponse>(`/clips/${clipId}/keyword-suggestions`, {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
   renderClip: (clipId: string, render_types: string[]) =>
     request<RenderedClip[]>(`/clips/${clipId}/render`, {
       method: "POST",

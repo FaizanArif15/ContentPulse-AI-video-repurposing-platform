@@ -50,6 +50,9 @@ describe("App", () => {
             json: async () => testSession.user
           };
         }
+        if (url.includes("/ai/providers")) {
+          return jsonResponse(testAiProviderStatus);
+        }
         return {
           ok: true,
           json: async () => []
@@ -124,6 +127,9 @@ async function fetchForAnalyzableEpisode(input: RequestInfo | URL, init?: Reques
   if (url.includes("/auth/me")) {
     return jsonResponse(testSession.user);
   }
+  if (url.includes("/ai/providers")) {
+    return jsonResponse(testAiProviderStatus);
+  }
   if (url.includes("/episodes/episode-1/analyze") && init?.method === "POST") {
     return jsonResponse({
       episode_id: "episode-1",
@@ -158,6 +164,14 @@ async function fetchForAnalyzableEpisode(input: RequestInfo | URL, init?: Reques
   }
   return jsonResponse({});
 }
+
+const testAiProviderStatus = {
+  default_provider: "openai",
+  providers: ["azure_openai", "openai"],
+  azure_openai_configured: false,
+  azure_openai_transcription_configured: false,
+  openai_configured: true
+};
 
 function jsonResponse(value: unknown) {
   return {
