@@ -47,21 +47,13 @@ const APP_PATH = "/app";
 const LOGIN_PATH = "/auth/login";
 const SIGNUP_PATH = "/auth/signup";
 
-const DEFAULT_AI_PROVIDER: AnalysisPayload["ai_provider"] = "azure_openai";
+const DEFAULT_AI_PROVIDER: AnalysisPayload["ai_provider"] = "openai";
 
 const statusActionLabels: Record<string, string> = {
   approved: "Approve output",
   rejected: "Reject output"
 };
 
-function aiProviderLabel(provider: AiProvider) {
-  return provider === "openai" ? "OpenAI" : "Azure OpenAI";
-}
-
-function aiProviderConfigured(status: AiProviderStatus | null, provider: AiProvider) {
-  if (!status) return null;
-  return provider === "openai" ? status.openai_configured : status.azure_openai_configured;
-}
 export default function App() {
   const [authSession, setAuthSession] = useState<AuthSession | null>(() => readStoredAuthSession());
   const [authChecked, setAuthChecked] = useState(false);
@@ -120,7 +112,6 @@ export default function App() {
   const [sectionFilter, setSectionFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [aiProvider, setAiProvider] = useState<AiProvider>(DEFAULT_AI_PROVIDER);
-  const [aiProviderStatus, setAiProviderStatus] = useState<AiProviderStatus | null>(null);
   const [analysis, setAnalysis] = useState<AnalysisPayload>({
     ai_provider: DEFAULT_AI_PROVIDER,
     custom_instructions: "",
@@ -248,7 +239,6 @@ export default function App() {
   const transcriptReady = Boolean(selectedEpisode?.transcript_segment_count);
   const hasMediaAsset = Boolean(selectedEpisode?.media_asset_count);
   const hasSelectedOutputSection = Object.values(analysis.sections).some((section) => section.enabled);
-  const selectedAiProviderConfigured = aiProviderConfigured(aiProviderStatus, aiProvider);
   const canAnalyze = Boolean(selectedEpisodeId && transcriptReady && hasSelectedOutputSection && !busy);
   const canUploadTranscript = Boolean(selectedEpisodeId && !busy && (transcriptFile || transcriptText.trim()));
   const canUploadDocuments = Boolean(selectedEpisodeId && !busy && documentFiles.length);
@@ -416,7 +406,6 @@ export default function App() {
     setAnalysisEvent(null);
     setTranscriptionEvent(null);
     setAiProvider(DEFAULT_AI_PROVIDER);
-    setAiProviderStatus(null);
     setBusy("");
   }
 
@@ -573,7 +562,6 @@ export default function App() {
     try {
       const status = await api.aiProviders();
       const provider = resolveAiProvider(status);
-      setAiProviderStatus(status);
       setAiProvider(provider);
       setAnalysis((current) => ({ ...current, ai_provider: provider }));
     } catch (error) {
@@ -583,11 +571,8 @@ export default function App() {
   }
 
   function resolveAiProvider(status: AiProviderStatus): AiProvider {
-    if (status.default_provider === "openai" && status.openai_configured) return "openai";
-    if (status.default_provider === "azure_openai" && status.azure_openai_configured) return "azure_openai";
-    if (status.openai_configured) return "openai";
-    if (status.azure_openai_configured) return "azure_openai";
-    return status.default_provider ?? DEFAULT_AI_PROVIDER;
+    // Always trust the backend — default_provider is already resolved from .env
+    return (status.default_provider as AiProvider) ?? DEFAULT_AI_PROVIDER;
   }
 
   function mergeEpisode(updatedEpisode: Episode) {
@@ -1216,8 +1201,7 @@ export default function App() {
             hasMediaAsset={hasMediaAsset}
             visibleAnalysisEvent={visibleAnalysisEvent}
             transcriptionEvent={transcriptionEvent}
-            aiProviderLabel={aiProviderLabel(aiProvider)}
-            selectedAiProviderConfigured={selectedAiProviderConfigured}
+
             keywordSuggestions={keywordSuggestions}
             keywordError={keywordError}
             openEpisodeDetails={openEpisodeDetails}

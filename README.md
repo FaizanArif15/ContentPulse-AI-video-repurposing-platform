@@ -46,7 +46,7 @@ docker compose exec backend python scripts/seed_demo.py
 - FFmpeg rendering inside the backend container
 - `uv` is used for Python dependency management from `backend/pyproject.toml`
 - LangGraph specialist analysis for TikTok, Reels, YouTube Shorts, LinkedIn, and Highlights
-- **OpenAI-first** provider strategy: uses OpenAI when `OPENAI_API_KEY` + `OPENAI_MODEL` are set, falls back to Azure OpenAI automatically
+- **`.env`-driven provider**: `AI_PROVIDER` in `.env` is the authoritative source — backend ignores the frontend's provider hint. Priority: if `AI_PROVIDER` is set and that provider is configured, use it; else OpenAI if `OPENAI_API_KEY` is present; else Azure OpenAI if endpoint + key + deployment are set
 - **WhisperX** is the only audio transcription engine — audio uploads write dedicated `whisperx_segments` and `transcript_words` rows; text transcript uploads write `transcript_segments`
 - Audio uploads (`asset_type=audio`) automatically trigger WhisperX transcription in the background with real-time SSE progress
 - FFmpeg silence detection refines generated clip boundaries before render; status is tracked on each episode
@@ -79,7 +79,7 @@ The app supports database-backed sign up and login. If the `users` table is empt
 
 ## AI Provider Settings
 
-Set `AI_PROVIDER=azure_openai` or `AI_PROVIDER=openai`. Azure OpenAI is the default.
+Set `AI_PROVIDER=azure_openai` or `AI_PROVIDER=openai` in `.env`. The backend always resolves the provider from `.env` — the frontend UI selector is informational only. If `AI_PROVIDER` is omitted, the backend auto-selects: OpenAI if `OPENAI_API_KEY` is set, otherwise Azure OpenAI.
 
 For Azure OpenAI, use:
 

@@ -95,7 +95,8 @@ router = APIRouter()
 
 
 def _effective_chat_provider(requested_provider: str) -> str:
-    return effective_chat_provider(get_settings(), requested_provider)
+    # Always resolve from .env — ignore what the frontend sends.
+    return effective_chat_provider(get_settings(), None)
 
 
 @router.get("/health")

@@ -103,7 +103,7 @@ python scripts/seed_demo.py   # seeds a Dr. Seth demo episode
 - `analysis_events.py` — Server-Sent Events stream for real-time analysis progress
 - `audio_transcription.py` / `whisperx_transcription.py` — WhisperX audio transcription and word alignment
 - `media_analysis.py` — FFmpeg silence detection and clip boundary refinement
-- `llm.py` — LLM provider abstraction (OpenAI-first when `OPENAI_API_KEY` + `OPENAI_MODEL` are set; Azure OpenAI fallback)
+- `llm.py` — LLM provider abstraction; provider is resolved from `.env` via `ai_clients.py` — never from the frontend request
 - `rendering.py` — FFmpeg subprocess calls for clip extraction
 - `exports.py` — ZIP bundle generation (clips, transcripts, metadata, PDF/DOCX manifests)
 - `observability.py` — Langfuse span wrappers
@@ -142,8 +142,8 @@ Copy `.env.example` to `.env`. Key variables:
 | Variable | Purpose |
 |---|---|
 | `DATABASE_URL` | Async Postgres URL (`postgresql+asyncpg://...`) |
-| `AI_PROVIDER` | Tie-breaker/default provider (`azure_openai` or `openai`) |
-| `OPENAI_API_KEY` / `OPENAI_MODEL` | OpenAI-first provider config; both must be set to auto-select OpenAI |
+| `AI_PROVIDER` | Authoritative provider (`azure_openai` or `openai`). Backend always reads from `.env` — frontend hint is ignored. Priority: (1) `AI_PROVIDER` if set and configured, (2) OpenAI if `OPENAI_API_KEY` present, (3) Azure OpenAI if fully configured, (4) default `azure_openai` |
+| `OPENAI_API_KEY` / `OPENAI_MODEL` | Required when `AI_PROVIDER=openai` or as auto-select fallback |
 | `AZURE_OPENAI_*` | Azure endpoint, key, deployment names |
 | `WHISPERX_*` | WhisperX model, device, compute type, language, and diarization settings |
 | `AUTH_USERNAME` / `AUTH_PASSWORD` | Bootstrap admin credentials |

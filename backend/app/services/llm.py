@@ -553,6 +553,7 @@ def section_user_prompt(
     file_manifest: list[dict[str, Any]] | None = None,
     required_clip_count: int | None = None,
     accepted_windows: list[dict[str, float]] | None = None,
+    rejection_hint: str | None = None,
 ) -> str:
     target_platform = payload["section"]["target_platform"]
     duration_min_seconds = payload["section"]["duration_min_seconds"]
@@ -576,6 +577,11 @@ def section_user_prompt(
         else "- Return exactly section.target_count clips whenever the transcript has enough valid "
         "distinct moments.\n"
     )
+    hint_rule = (
+        f"- IMPORTANT: {rejection_hint}\n"
+        if rejection_hint
+        else ""
+    )
     return (
         "Choose the best outputs for this exact section.\n"
         "Rules:\n"
@@ -584,11 +590,13 @@ def section_user_prompt(
         f"platform_metadata for {target_platform} with title, caption, and hashtags.\n"
         f"{source_rule}"
         f"{count_rule}"
+        f"{hint_rule}"
         "- If fewer valid distinct moments exist, return every remaining valid clip and explain "
         "the shortage in summary.\n"
         "- Use start_seconds and end_seconds from the transcript timeline.\n"
-        f"- Choose any natural clip duration between {duration_min_seconds} and "
-        f"{duration_max_seconds} seconds inclusive; do not target an exact duration.\n"
+        f"- Each clip MUST be between {duration_min_seconds} and {duration_max_seconds} seconds "
+        f"long. Clips shorter than {duration_min_seconds}s or longer than {duration_max_seconds}s "
+        f"will be rejected. Expand the window to include more context if needed.\n"
         "- Include platform_metadata only for section.target_platform.\n"
         "- Avoid unsupported claims and do not invent transcript facts.\n"
         f"{section_prompt_context(payload, file_manifest=file_manifest)}"

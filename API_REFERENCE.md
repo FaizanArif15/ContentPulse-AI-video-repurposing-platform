@@ -156,7 +156,11 @@ AI providers:
 ["azure_openai", "openai"]
 ```
 
-Provider selection is OpenAI-first when both `OPENAI_API_KEY` and `OPENAI_MODEL` are configured. Otherwise the backend falls back to Azure OpenAI when its endpoint, API key, and chat deployment are configured. The `ai_provider` request field remains a provider hint and compatibility control.
+Provider is always resolved from `.env` — the `ai_provider` field in the request body is ignored by the backend. Resolution order:
+1. `AI_PROVIDER` in `.env` if set and that provider is configured
+2. OpenAI if `OPENAI_API_KEY` is present
+3. Azure OpenAI if endpoint + key + deployment are set
+4. Config default (`azure_openai`)
 
 ## Response Models
 
@@ -674,7 +678,7 @@ Input JSON:
 
 Field notes:
 
-- `ai_provider`: hint for which provider to prefer; the backend applies OpenAI-first logic automatically (uses OpenAI when `OPENAI_API_KEY` + `OPENAI_MODEL` are set, otherwise falls back to Azure OpenAI)
+- `ai_provider`: informational field sent by the frontend — **the backend ignores it and always resolves the provider from `.env`** (see provider selection priority above)
 - `sections`: enabled output sections, per-section target counts, and optional per-section duration ranges
 - `sections.*.duration_min_seconds` and `sections.*.duration_max_seconds`: custom timing for that section, in seconds
 - `target_count`: 1 to 10 per section; defaults to 3

@@ -20,7 +20,7 @@ From the project root:
 cp .env.example .env
 ```
 
-Open `.env` and configure the AI provider.
+Open `.env` and configure the AI provider. **The backend always reads the provider from `.env` — the UI selector is informational only.**
 
 The app uses database-backed sign up and login. These local admin values can bootstrap the first user if the `users` table is empty:
 
@@ -34,9 +34,19 @@ Replace the password and session secret for any shared environment. New users ca
 
 Episode history is scoped per user. After sign in, a user only sees and operates on episodes they own; direct links to another user's episodes, clips, renders, or exports return `404`. Use the settings button in the user profile area to update display name, username, or password. New episodes can start as untitled workspaces, then be renamed from Episode details or titled automatically from available context after analysis.
 
-Azure OpenAI is the default:
+### Provider selection priority
+
+The backend resolves the provider in this order:
+
+1. **`AI_PROVIDER` in `.env`** — if set (`openai` or `azure_openai`) and that provider is fully configured, it is used
+2. **OpenAI** — if `OPENAI_API_KEY` is present and `AI_PROVIDER` is unset or the named provider isn't configured
+3. **Azure OpenAI** — if endpoint + key + chat deployment are set and OpenAI isn't available
+4. **Config default** — `azure_openai` if nothing is configured
+
+### Option A — Azure OpenAI
 
 ```bash
+AI_PROVIDER=azure_openai
 AZURE_OPENAI_ENDPOINT=https://your-resource.openai.azure.com/
 AZURE_OPENAI_API_KEY=your-azure-key
 AZURE_OPENAI_API_VERSION=2025-03-01-preview
@@ -44,16 +54,9 @@ AZURE_OPENAI_CHAT_DEPLOYMENT=your-chat-deployment-name
 AZURE_OPENAI_EMBEDDING_DEPLOYMENT=text-embedding-3-large
 ```
 
-Existing Azure aliases are also supported:
+Legacy Azure aliases (`AZURE_API_BASE`, `AZURE_API_KEY`, `AZURE_API_VERSION`, `AZURE_DEPLOYMENT`) are also supported.
 
-```bash
-AZURE_API_BASE=
-AZURE_API_KEY=
-AZURE_API_VERSION=
-AZURE_DEPLOYMENT=
-```
-
-To use standard OpenAI instead:
+### Option B — Standard OpenAI
 
 ```bash
 AI_PROVIDER=openai
@@ -61,6 +64,10 @@ OPENAI_API_KEY=your-openai-key
 OPENAI_MODEL=gpt-4.1-mini
 OPENAI_TRANSCRIPTION_MODEL=whisper-1
 ```
+
+### Option C — Both keys, auto-select
+
+Leave `AI_PROVIDER` unset. The backend picks OpenAI when `OPENAI_API_KEY` is present, otherwise Azure OpenAI.
 
 Audio transcription provider is controlled by `TRANSCRIPTION_PROVIDER`. The default is `whisper_api` (OpenAI or Azure Whisper API). Set `TRANSCRIPTION_PROVIDER=whisperx` to use the local WhisperX engine instead, which produces sentence-level segments with speaker labels and word-level timestamps.
 
