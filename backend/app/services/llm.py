@@ -91,9 +91,13 @@ async def call_chat_completion(
         }
         if response_format is not None:
             kwargs["response_format"] = response_format
+        if selected_provider == "ollama":
+            kwargs["extra_body"] = {"think": False}
 
         completion = await client.chat.completions.create(**kwargs)
         content = openai_completion_content(completion)
+        if selected_provider == "ollama":
+            content = strip_thinking_tokens(content)
         finish_reason = openai_finish_reason(completion)
         usage_details = llm_usage_details(completion)
         safe_update(
@@ -706,6 +710,24 @@ def direct_transcript_prompt(payload: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def text_format_to_response_format(text_format: dict[str, Any]) -> dict[str, Any]:
+    """Convert a Responses-API text_format dict into an OpenAI chat response_format dict.
+
+    Responses API shape:  {"type": "json_schema", "name": "...", "strict": True, "schema": {...}}
+    Chat API shape:       {"type": "json_schema", "json_schema": {"name": "...", "strict": True, "schema": {...}}}
+    """
+    if text_format.get("type") != "json_schema":
+        return {"type": "json_object"}
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": text_format.get("name", "response"),
+            "strict": text_format.get("strict", True),
+            "schema": text_format.get("schema", {}),
+        },
+    }
+
+
 def section_response_text_format(
     target_platform: str,
     *,
@@ -815,6 +837,12 @@ def langchain_messages(messages: list[dict[str, str]]) -> list[Any]:
         else:
             converted.append(HumanMessage(content=content))
     return converted
+
+
+def strip_thinking_tokens(content: str) -> str:
+    """Remove <think>...</think> blocks emitted by reasoning models (e.g. qwen3, deepseek-r1)."""
+    import re
+    return re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
 
 
 def openai_completion_content(completion: Any) -> str:

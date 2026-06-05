@@ -36,11 +36,13 @@ from app.services.llm import (
     RESPONSES_FILE_INPUT_PROVIDERS,
     SECTION_PROMPT_VERSION,
     LLMCallResult,
+    call_chat_completion,
     call_openai_responses_with_files,
     call_langchain_chat,
     section_response_text_format,
     section_system_prompt,
     section_user_prompt,
+    text_format_to_response_format,
 )
 from app.services.llm_files import (
     LLMFileInput,
@@ -421,6 +423,20 @@ async def _invoke_section_llm(
         {"role": "system", "content": system_text},
         {"role": "user", "content": user_text},
     ]
+    if provider == "ollama":
+        return await call_chat_completion(
+            operation="section_analysis_llm",
+            name="llm_section_analysis",
+            provider=provider,
+            settings=settings,
+            messages=messages,
+            payload=payload,
+            metadata=metadata,
+            temperature=LLM_TEMPERATURE,
+            max_tokens=LLM_MAX_TOKENS,
+            prompt_version=f"{LLM_PROMPT_VERSION}:{SECTION_PROMPT_VERSION}",
+            response_format=text_format_to_response_format(text_format) if text_format else {"type": "json_object"},
+        )
     return await call_langchain_chat(
         operation="section_analysis_llm",
         name="llm_section_analysis",

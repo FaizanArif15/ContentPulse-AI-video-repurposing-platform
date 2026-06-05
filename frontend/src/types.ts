@@ -72,7 +72,7 @@ export type AuthProfilePayload = {
   new_password?: string;
 };
 
-export type AiProvider = "azure_openai" | "openai";
+export type AiProvider = "azure_openai" | "openai" | "ollama";
 
 export type AiProviderStatus = {
   default_provider: AiProvider;
@@ -80,6 +80,7 @@ export type AiProviderStatus = {
   azure_openai_configured: boolean;
   azure_openai_transcription_configured: boolean;
   openai_configured: boolean;
+  ollama_configured: boolean;
 };
 
 export type Clip = {

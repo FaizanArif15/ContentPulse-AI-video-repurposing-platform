@@ -14,7 +14,7 @@ class EpisodeUpdate(BaseModel):
 
 
 class EpisodeAutoTitleRequest(BaseModel):
-    ai_provider: Literal["azure_openai", "openai"] = "azure_openai"
+    ai_provider: Literal["azure_openai", "openai", "ollama"] = "azure_openai"
 
 
 class EpisodeContextUpdate(BaseModel):
@@ -96,7 +96,7 @@ def default_analysis_sections() -> dict[str, AnalysisSectionConfig]:
 
 
 class AnalysisRequest(BaseModel):
-    ai_provider: Literal["azure_openai", "openai"] = "azure_openai"
+    ai_provider: Literal["azure_openai", "openai", "ollama"] = "azure_openai"
     custom_instructions: str | None = None
     sections: dict[str, AnalysisSectionConfig] = Field(default_factory=default_analysis_sections)
 
@@ -265,8 +265,9 @@ class ExportPackRead(BaseModel):
 
 
 class AiProviderRead(BaseModel):
-    default_provider: Literal["azure_openai", "openai"]
-    providers: list[Literal["azure_openai", "openai"]]
+    default_provider: Literal["azure_openai", "openai", "ollama"]
+    providers: list[Literal["azure_openai", "openai", "ollama"]]
     azure_openai_configured: bool
     azure_openai_transcription_configured: bool
     openai_configured: bool
+    ollama_configured: bool = False

@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     frontend_origin: str = "http://localhost:6173"
     storage_root: Path = Path("./storage")
     ai_provider: str = Field(default="azure_openai", validation_alias=AliasChoices("AI_PROVIDER", "OPENAI_PROVIDER"))
+    ollama_base_url: str = Field(default="http://localhost:11434", validation_alias=AliasChoices("OLLAMA_BASE_URL", "OLLAMA_HOST"))
+    ollama_model: str = Field(default="llama3.2", validation_alias="OLLAMA_MODEL")
     openai_api_key: str | None = None
     openai_model: str | None = None
     azure_openai_endpoint: str | None = None
@@ -84,6 +86,8 @@ class Settings(BaseSettings):
             return "azure_openai"
         if normalized == "openai":
             return "openai"
+        if normalized == "ollama":
+            return "ollama"
         return "azure_openai"
 
     @field_validator("storage_root")
@@ -166,7 +170,7 @@ class Settings(BaseSettings):
 
     @property
     def ai_provider_options(self) -> list[str]:
-        return ["azure_openai", "openai"]
+        return ["azure_openai", "openai", "ollama"]
 
     @property
     def resolved_azure_openai_endpoint(self) -> str | None:
