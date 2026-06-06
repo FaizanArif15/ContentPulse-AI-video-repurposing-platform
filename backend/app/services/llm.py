@@ -586,8 +586,8 @@ def section_user_prompt(
         else "- Return exactly section.target_count clips whenever the transcript has enough valid "
         "distinct moments.\n"
     )
-    hint_rule = (
-        f"- IMPORTANT: {rejection_hint}\n"
+    rejection_block = (
+        f"\nREJECTION FEEDBACK (fix these before retrying):\n{rejection_hint}\n"
         if rejection_hint
         else ""
     )
@@ -599,7 +599,6 @@ def section_user_prompt(
         f"platform_metadata for {target_platform} with title, caption, and hashtags.\n"
         f"{source_rule}"
         f"{count_rule}"
-        f"{hint_rule}"
         "- If fewer valid distinct moments exist, return every remaining valid clip and explain "
         "the shortage in summary.\n"
         "- Use start_seconds and end_seconds from the transcript timeline.\n"
@@ -608,6 +607,7 @@ def section_user_prompt(
         f"will be rejected. Expand the window to include more context if needed.\n"
         "- Include platform_metadata only for section.target_platform.\n"
         "- Avoid unsupported claims and do not invent transcript facts.\n"
+        f"{rejection_block}"
         f"{section_prompt_context(payload, file_manifest=file_manifest)}"
         f"{accepted_windows_prompt(accepted_windows) if accepted_windows else ''}"
         f"{direct_transcript_prompt(payload) if file_manifest is None else ''}"

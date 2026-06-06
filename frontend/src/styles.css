@@ -2146,6 +2146,54 @@ label {
 
 /* ─── PHASE 3: REVIEW ────────────────────────────────────────────────── */
 
+.section-skip-warnings {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 2px;
+}
+
+.section-skip-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: color-mix(in srgb, #f59e0b 12%, var(--surface));
+  border: 1px solid color-mix(in srgb, #f59e0b 35%, transparent);
+  color: var(--text);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.section-skip-banner.error {
+  background: color-mix(in srgb, #ef4444 12%, var(--surface));
+  border-color: color-mix(in srgb, #ef4444 35%, transparent);
+}
+
+.section-skip-banner.warn {
+  background: color-mix(in srgb, #f59e0b 12%, var(--surface));
+  border-color: color-mix(in srgb, #f59e0b 35%, transparent);
+}
+
+.section-skip-banner svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: #f59e0b;
+}
+
+.section-skip-banner.error svg {
+  color: #ef4444;
+}
+
+.section-skip-banner strong {
+  color: #f59e0b;
+}
+
+.section-skip-banner.error strong {
+  color: #ef4444;
+}
+
 .phase-review {
   display: grid;
   gap: 12px;

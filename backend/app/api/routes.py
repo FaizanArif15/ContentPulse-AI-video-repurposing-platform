@@ -1215,6 +1215,18 @@ async def _episode_context(session: AsyncSession, episode_id: str) -> EpisodeCon
 
 async def _episode_read(session: AsyncSession, episode: Episode) -> EpisodeRead:
     context = await _episode_context(session, episode.id)
+    wx_bounds = await session.execute(
+        select(
+            func.min(WhisperxSegment.start_seconds),
+            func.max(WhisperxSegment.end_seconds),
+        ).where(WhisperxSegment.episode_id == episode.id)
+    )
+    wx_row = wx_bounds.one()
+    whisperx_duration = (
+        round(wx_row[1] - wx_row[0], 1)
+        if wx_row[0] is not None and wx_row[1] is not None
+        else None
+    )
     return EpisodeRead(
         id=episode.id,
         title=episode.title,
@@ -1233,6 +1245,7 @@ async def _episode_read(session: AsyncSession, episode: Episode) -> EpisodeRead:
         transcript_segment_count=await _count(
             session, TranscriptSegment, TranscriptSegment.episode_id == episode.id
         ),
+        whisperx_duration_seconds=whisperx_duration,
     )
 
 

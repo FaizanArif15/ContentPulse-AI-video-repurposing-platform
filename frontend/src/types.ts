@@ -9,6 +9,7 @@ export type Episode = {
   asset_count: number;
   media_asset_count: number;
   transcript_segment_count: number;
+  whisperx_duration_seconds?: number | null;
 };
 
 export type EpisodeContext = {

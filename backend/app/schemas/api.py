@@ -208,6 +208,7 @@ class EpisodeRead(BaseModel):
     asset_count: int = 0
     media_asset_count: int = 0
     transcript_segment_count: int = 0
+    whisperx_duration_seconds: float | None = None
 
 
 class AssetRead(BaseModel):

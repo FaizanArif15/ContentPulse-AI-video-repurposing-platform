@@ -260,6 +260,53 @@ async def _section_specialist(state: SectionGraphState) -> dict[str, Any]:
         else "llm_transcript"
     )
 
+    # Guard: if only WhisperX segments are available and they are shorter than
+    # the section's minimum clip duration, skip the LLM entirely and surface a
+    # clear warning so the UI can inform the user.
+    whisperx_segs = state.get("whisperx_segments") or []
+    transcript_segs = state.get("transcript_segments") or []
+    if whisperx_segs and not transcript_segs:
+        whisperx_duration = (
+            whisperx_segs[-1].end_seconds - whisperx_segs[0].start_seconds
+            if len(whisperx_segs) >= 2
+            else 0.0
+        )
+        if whisperx_duration < job.spec.min_seconds:
+            msg = (
+                f"{job.spec.label} requires clips of at least {job.spec.min_seconds}s, "
+                f"but the WhisperX transcript only covers {round(whisperx_duration)}s. "
+                f"Re-run transcription on the full audio to enable this section."
+            )
+            logger.warning(
+                "Skipping section — WhisperX transcript too short episode_id={} section={} "
+                "whisperx_duration={}s min_seconds={}",
+                state["episode"].id,
+                job.spec.key,
+                round(whisperx_duration),
+                job.spec.min_seconds,
+            )
+            if episode_id:
+                await publish_analysis_event(
+                    episode_id,
+                    "analysis.section_skipped",
+                    msg,
+                    level="warning",
+                    progress=_section_progress(job.spec.key, enabled_sections, "done"),
+                    data={
+                        "section": job.spec.key,
+                        "section_label": job.spec.label,
+                        "clip_count": 0,
+                        "skip_reason": "whisperx_too_short",
+                        "whisperx_duration": round(whisperx_duration),
+                        "min_seconds": job.spec.min_seconds,
+                    },
+                )
+            return {
+                "section_results": [
+                    SectionResult(key=job.spec.key, drafts=[], source=source, error=msg)
+                ]
+            }
+
     if episode_id:
         await publish_analysis_event(
             episode_id,
@@ -386,26 +433,20 @@ async def _call_section_llm(
         ),
     )
     parsed = _load_json_response(result.content)
-    drafts, had_duration_violations = _section_drafts_from_response(parsed, job, active_segments)
+    drafts, had_duration_violations, rejected_clips = _section_drafts_from_response(parsed, job, active_segments)
     if len(drafts) < job.target_count:
         missing_count = job.target_count - len(drafts)
         logger.warning(
-            "Section LLM returned fewer usable clips than requested episode_id={} section={} requested={} valid={} retry_missing={} duration_violations={}",
+            "Section LLM returned fewer usable clips than requested episode_id={} section={} requested={} valid={} retry_missing={} duration_violations={} rejected_count={}",
             state["episode"].id,
             job.spec.key,
             job.target_count,
             len(drafts),
             missing_count,
             had_duration_violations,
+            len(rejected_clips),
         )
-        rejection_hint = (
-            f"Your previous clips were rejected because their duration was outside the required "
-            f"{job.spec.min_seconds}–{job.spec.max_seconds} second range. "
-            f"Select wider segments from the transcript so each clip is at least "
-            f"{job.spec.min_seconds} seconds long."
-            if had_duration_violations
-            else None
-        )
+        rejection_hint = _build_rejection_hint(rejected_clips, job)
         retry_user_text = section_user_prompt(
             payload,
             file_manifest=llm_file_manifest(file_inputs) if use_file_inputs else None,
@@ -427,6 +468,7 @@ async def _call_section_llm(
                 "accepted_output_count": len(drafts),
                 "missing_output_count": missing_count,
                 "had_duration_violations": had_duration_violations,
+                "rejected_clip_count": len(rejected_clips),
             },
             text_format=section_response_text_format(
                 job.spec.target_platform,
@@ -434,7 +476,7 @@ async def _call_section_llm(
             ),
         )
         retry_parsed = _load_json_response(retry_result.content)
-        retry_drafts, _ = _section_drafts_from_response(retry_parsed, job, active_segments)
+        retry_drafts, _, _ = _section_drafts_from_response(retry_parsed, job, active_segments)
         drafts = _merge_section_drafts(drafts, retry_drafts, job.target_count)
     logger.info(
         "Section LLM response parsed episode_id={} section={} requested_output_count={} valid_output_count={}",
@@ -675,28 +717,67 @@ def _transcript_file_payloads(segments: list[TranscriptSegment | WhisperxSegment
     return result
 
 
+@dataclass(frozen=True)
+class _RejectedClip:
+    start_seconds: float
+    end_seconds: float
+    duration: float
+    reason: str
+
+
+def _build_rejection_hint(rejected_clips: list[_RejectedClip], job: SectionJob) -> str | None:
+    if not rejected_clips:
+        return None
+    lines = [
+        f"The following clips from your previous response were rejected because their duration "
+        f"was outside the required {job.spec.min_seconds}–{job.spec.max_seconds} second range:"
+    ]
+    for clip in rejected_clips[:5]:
+        lines.append(
+            f"  - {clip.start_seconds}s–{clip.end_seconds}s ({clip.duration}s): {clip.reason}"
+        )
+    lines.append(
+        f"Each clip MUST be {job.spec.min_seconds}–{job.spec.max_seconds} seconds. "
+        f"Expand start/end boundaries in the transcript to meet the minimum, "
+        f"or trim to stay within the maximum."
+    )
+    return " ".join(lines) if len(lines) == 1 else "\n".join(lines)
+
+
 def _section_drafts_from_response(
     payload: dict[str, Any],
     job: SectionJob,
     segments: list[TranscriptSegment],
-) -> tuple[list[DraftClip], bool]:
-    """Returns (drafts, had_duration_violations)."""
+) -> tuple[list[DraftClip], bool, list[_RejectedClip]]:
+    """Returns (drafts, had_duration_violations, rejected_clips)."""
     raw_clips = payload.get("clips")
     if not isinstance(raw_clips, list):
         raise ValueError("LLM response missing clips list")
 
     drafts: list[DraftClip] = []
     had_duration_violations = False
+    rejected: list[_RejectedClip] = []
     for raw in raw_clips:
         if not isinstance(raw, dict):
             continue
-        # Check duration before full coercion to detect violations.
         start_raw = _optional_float(raw.get("start_seconds"))
         end_raw = _optional_float(raw.get("end_seconds"))
-        if start_raw is not None and end_raw is not None:
-            duration = end_raw - start_raw
-            if duration < job.spec.min_seconds or duration > job.spec.max_seconds:
-                had_duration_violations = True
+        if start_raw is None or end_raw is None:
+            continue
+        duration = end_raw - start_raw
+        if duration < job.spec.min_seconds or duration > job.spec.max_seconds:
+            had_duration_violations = True
+            reason = (
+                f"too short ({round(duration, 1)}s < {job.spec.min_seconds}s minimum)"
+                if duration < job.spec.min_seconds
+                else f"too long ({round(duration, 1)}s > {job.spec.max_seconds}s maximum)"
+            )
+            rejected.append(_RejectedClip(
+                start_seconds=start_raw,
+                end_seconds=end_raw,
+                duration=round(duration, 1),
+                reason=reason,
+            ))
         window = _coerce_section_window(raw, segments, job)
         if window is None:
             continue
@@ -723,7 +804,7 @@ def _section_drafts_from_response(
             drafts.append(draft)
         if len(drafts) >= job.target_count:
             break
-    return drafts, had_duration_violations
+    return drafts, had_duration_violations, rejected
 
 
 def _merge_section_drafts(

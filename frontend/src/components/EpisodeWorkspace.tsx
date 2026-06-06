@@ -1,6 +1,7 @@
 import { Dispatch, FormEvent, SetStateAction } from "react";
 import {
   Activity,
+  AlertTriangle,
   CheckCircle2,
   Clock3,
   Download,
@@ -189,6 +190,31 @@ export function EpisodeWorkspace({
   renderClip
 }: EpisodeWorkspaceProps) {
   const isAnalyzing = visibleAnalysisEvent !== null && visibleAnalysisEvent.level !== "error" && !visibleAnalysisEvent.event_type.endsWith(".completed");
+
+  // Sections where WhisperX transcript is too short relative to min or max seconds.
+  // Computed from episode data — visible immediately on load, no SSE needed.
+  const whisperxDuration = selectedEpisode.whisperx_duration_seconds ?? null;
+  type SectionDurationWarning = {
+    key: AnalysisSectionKey;
+    label: string;
+    minSeconds: number;
+    maxSeconds: number;
+    kind: "below_min" | "below_max";
+  };
+  const shortWhisperxSections: SectionDurationWarning[] = whisperxDuration !== null
+    ? (outputSections.reduce<SectionDurationWarning[]>((acc, s) => {
+        const sec = analysis.sections[s.key];
+        if (!sec.enabled) return acc;
+        const minSeconds = sec.duration_min_seconds ?? s.defaultMinSeconds;
+        const maxSeconds = sec.duration_max_seconds ?? s.defaultMaxSeconds;
+        if (whisperxDuration < minSeconds) {
+          acc.push({ key: s.key, label: s.label, minSeconds, maxSeconds, kind: "below_min" });
+        } else if (whisperxDuration < maxSeconds) {
+          acc.push({ key: s.key, label: s.label, minSeconds, maxSeconds, kind: "below_max" });
+        }
+        return acc;
+      }, []))
+    : [];
 
   // ─── TOPBAR (shared across all phases) ───────────────────────────────────
   const topbar = (
@@ -455,6 +481,27 @@ export function EpisodeWorkspace({
                 <div className="analysis-progress-track">
                   <span style={{ width: `${analysisEventProgress(visibleAnalysisEvent)}%` }} />
                 </div>
+              </div>
+            )}
+
+            {shortWhisperxSections.length > 0 && (
+              <div className="section-skip-warnings">
+                {shortWhisperxSections.map((w) => {
+                  const duration = Math.round(whisperxDuration!);
+                  const msg = w.kind === "below_min"
+                    ? `WhisperX transcript is only ${duration}s — shorter than the ${w.minSeconds}s minimum. No clips can be generated. Re-run transcription on the full audio.`
+                    : `WhisperX transcript is only ${duration}s — shorter than the ${w.maxSeconds}s maximum. Clips will be capped at ${duration}s instead of up to ${w.maxSeconds}s.`;
+                  return (
+                    <div key={w.key} className={`section-skip-banner ${w.kind === "below_min" ? "error" : "warn"}`}>
+                      <AlertTriangle size={15} />
+                      <span>
+                        <strong>{w.label}</strong>
+                        {" — "}
+                        {msg}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </aside>
