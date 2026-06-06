@@ -182,6 +182,32 @@ describe("App", () => {
     });
     expect(MockEventSource.instances[0].close).toHaveBeenCalled();
   });
+
+  it("disables run analysis when a selected section has a duration warning", async () => {
+    storeTestSession();
+    vi.stubGlobal("fetch", vi.fn(fetchForDurationWarningEpisode()));
+
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Duration Warning Episode" }));
+    fireEvent.click(await screen.findByLabelText("LinkedIn enabled"));
+
+    expect(await screen.findByText(/WhisperX transcript is only 70s/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run Analysis" })).toBeDisabled();
+  });
+
+  it("disables re-run analysis when a selected section has a duration warning", async () => {
+    storeTestSession();
+    vi.stubGlobal("fetch", vi.fn(fetchForDurationWarningEpisode({ clipCount: 1 })));
+
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Duration Warning Episode" }));
+    fireEvent.click(await screen.findByLabelText("LinkedIn enabled"));
+
+    expect(await screen.findByText(/WhisperX transcript is only 70s/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Re-run Analysis" })).toBeDisabled();
+  });
 });
 
 const testSession: AuthSession = {
@@ -241,6 +267,60 @@ async function fetchForAnalyzableEpisode(input: RequestInfo | URL, init?: Reques
   }
   return jsonResponse({});
 }
+
+function fetchForDurationWarningEpisode({ clipCount = 0 } = {}) {
+  return async function fetchDurationWarningEpisode(input: RequestInfo | URL) {
+    const url = String(input);
+    if (url.includes("/auth/me")) {
+      return jsonResponse(testSession.user);
+    }
+    if (url.includes("/ai/providers")) {
+      return jsonResponse(testAiProviderStatus);
+    }
+    if (url.includes("/clips")) {
+      return jsonResponse(clipCount ? [durationWarningClip] : []);
+    }
+    if (url.includes("/episodes")) {
+      return jsonResponse([
+        {
+          id: "episode-1",
+          title: "Duration Warning Episode",
+          status: "draft",
+          media_analysis_status: "idle",
+          context: null,
+          clip_count: clipCount,
+          asset_count: 1,
+          media_asset_count: 1,
+          transcript_segment_count: 0,
+          whisperx_segment_count: 27,
+          whisperx_duration_seconds: 70
+        }
+      ]);
+    }
+    return jsonResponse({});
+  };
+}
+
+const durationWarningClip = {
+  id: "clip-1",
+  episode_id: "episode-1",
+  target_platform: "linkedin",
+  status: "recommended",
+  start_seconds: 0,
+  end_seconds: 70,
+  duration_seconds: 70,
+  segments: null,
+  excerpt: "Short transcript excerpt",
+  reasoning: "Useful LinkedIn moment",
+  metadata: [
+    {
+      title: "LinkedIn clip",
+      caption: "Caption text",
+      hashtags: []
+    }
+  ],
+  rendered_clips: []
+};
 
 const testAiProviderStatus = {
   default_provider: "openai",

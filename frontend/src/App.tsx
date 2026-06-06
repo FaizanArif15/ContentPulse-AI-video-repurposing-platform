@@ -258,7 +258,25 @@ export default function App() {
     !isTerminalAnalysisEvent(transcriptionEvent)
   );
   const hasSelectedOutputSection = Object.values(analysis.sections).some((section) => section.enabled);
-  const canAnalyze = Boolean(selectedEpisodeId && hasAnyContent && hasSelectedOutputSection && !busy && !isTranscribing);
+  const whisperxDuration = selectedEpisode?.whisperx_duration_seconds ?? null;
+  const hasSectionDurationWarning = Boolean(
+    whisperxDuration !== null &&
+      outputSections.some((section) => {
+        const config = analysis.sections[section.key];
+        if (!config.enabled) return false;
+        const minSeconds = config.duration_min_seconds ?? section.defaultMinSeconds;
+        const maxSeconds = config.duration_max_seconds ?? section.defaultMaxSeconds;
+        return whisperxDuration < minSeconds || whisperxDuration < maxSeconds;
+      })
+  );
+  const canAnalyze = Boolean(
+    selectedEpisodeId &&
+      hasAnyContent &&
+      hasSelectedOutputSection &&
+      !hasSectionDurationWarning &&
+      !busy &&
+      !isTranscribing
+  );
   const canUploadTranscript = Boolean(selectedEpisodeId && !busy && (transcriptFile || transcriptText.trim()));
   const canUploadDocuments = Boolean(selectedEpisodeId && !busy && documentFiles.length);
   const visibleAnalysisEvent = analysisEvent?.episode_id === selectedEpisodeId ? analysisEvent : null;
@@ -860,7 +878,7 @@ export default function App() {
   }
 
   async function analyzeEpisode() {
-    if (!selectedEpisodeId || !hasAnyContent || !hasSelectedOutputSection) return;
+    if (!selectedEpisodeId || !hasAnyContent || !hasSelectedOutputSection || hasSectionDurationWarning) return;
     const episodeId = selectedEpisodeId;
     setOutputReviewEpisodeIds((current) => new Set(current).add(episodeId));
     startAnalysisEventStream(episodeId);

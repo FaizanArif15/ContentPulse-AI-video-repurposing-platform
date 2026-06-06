@@ -415,6 +415,7 @@ export function EpisodeWorkspace({
                         <label className="platform-toggle" style={{ marginLeft: "auto" }} onClick={(e) => e.stopPropagation()}>
                           <input
                             type="checkbox"
+                            aria-label={`${section.label} enabled`}
                             checked={sec.enabled}
                             onChange={(e) => updateSectionEnabled(section.key, e.target.checked)}
                           />
