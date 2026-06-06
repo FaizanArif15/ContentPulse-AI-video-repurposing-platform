@@ -17,7 +17,9 @@ import {
   Trash2,
   Upload,
   WandSparkles,
-  XCircle
+  XCircle,
+  ChevronRight,
+  Zap
 } from "lucide-react";
 import { api } from "../lib/api";
 import {
@@ -25,7 +27,6 @@ import {
   TRANSCRIPT_ACCEPT,
   analysisEventProgress,
   clipLabel,
-  formatDurationRange,
   formatTime,
   outputSections,
   renderOptions,
@@ -39,9 +40,7 @@ import {
 import type { AnalysisEvent, AnalysisPayload, AnalysisSectionKey, Clip, Episode, KeywordSuggestionResponse } from "../types";
 import { ThemedDropdown } from "./ThemedDropdown";
 
-type GroupedOutputSection = OutputSection & {
-  items: Clip[];
-};
+type GroupedOutputSection = OutputSection & { items: Clip[] };
 
 type EpisodeWorkspaceProps = {
   selectedEpisode: Episode;
@@ -106,6 +105,31 @@ type EpisodeWorkspaceProps = {
   renderClip: (clip: Clip) => void;
 };
 
+const platformColors: Record<string, string> = {
+  tiktok: "#FF0050",
+  instagram_reels: "#E1306C",
+  youtube_shorts: "#FF0000",
+  linkedin: "#2563EB",
+  highlights: "#7C3DF2"
+};
+
+const platformGradients: Record<string, string> = {
+  tiktok: "linear-gradient(135deg, #24f1e7, #FF0050)",
+  instagram_reels: "linear-gradient(135deg, #ff5ea8, #7c3df2)",
+  youtube_shorts: "linear-gradient(135deg, #ff4d4d, #7c3df2)",
+  linkedin: "linear-gradient(135deg, #2563eb, #12b4d8)",
+  highlights: "linear-gradient(135deg, #7c3df2, #d8f59a)"
+};
+
+function StatusPill({ status }: { status: string }) {
+  const map: Record<string, string> = {
+    recommended: "pill-recommended",
+    approved: "pill-approved",
+    rejected: "pill-rejected"
+  };
+  return <span className={`status-pill ${map[status] ?? "pill-default"}`}>{status}</span>;
+}
+
 export function EpisodeWorkspace({
   selectedEpisode,
   selectedEpisodeId,
@@ -164,63 +188,555 @@ export function EpisodeWorkspace({
   deleteOutput,
   renderClip
 }: EpisodeWorkspaceProps) {
-  return (
-    <>
-      <header className="topbar">
-        <div className="topbar-copy">
-          <span className="eyebrow">
-            <Radio size={14} />
-            Review Operations
-          </span>
-          <input
-            className="topbar-title-input"
-            value={episodeTitle}
-            onChange={(event) => setEpisodeTitle(event.target.value)}
-            aria-label="Episode title"
-            placeholder="Untitled episode"
-          />
-          <p>{selectedEpisode.context?.guest_name ?? "Create or select an episode"}</p>
-        </div>
-        <div className="topbar-actions">
-          <button
-            className="ghost icon-button"
-            onClick={openEpisodeDetails}
-            disabled={!selectedEpisodeId}
-            aria-label="Episode details"
-            title="Episode details"
-          >
-            <FileText size={16} />
-          </button>
-          <button className="secondary" onClick={exportEpisode} disabled={!selectedEpisodeId || Boolean(busy)}>
-            <Download size={16} />
-            Export
-          </button>
-        </div>
-      </header>
+  const isAnalyzing = visibleAnalysisEvent !== null && visibleAnalysisEvent.level !== "error" && !visibleAnalysisEvent.event_type.endsWith(".completed");
+
+  // ─── TOPBAR (shared across all phases) ───────────────────────────────────
+  const topbar = (
+    <header className="topbar">
+      <div className="topbar-copy">
+        <span className="eyebrow">
+          <Radio size={14} />
+          Review Operations
+        </span>
+        <input
+          className="topbar-title-input"
+          value={episodeTitle}
+          onChange={(e) => setEpisodeTitle(e.target.value)}
+          aria-label="Episode title"
+          placeholder="Untitled episode"
+        />
+        {selectedEpisode.context?.guest_name && (
+          <p>{selectedEpisode.context.guest_name}</p>
+        )}
+      </div>
 
       {showOutputReview && (
-        <section className="metrics-strip" aria-label="Output metrics">
-          <div>
+        <div className="topbar-metrics">
+          <div className="topbar-metric">
             <span>{clips.length}</span>
-            <small>Total outputs</small>
+            <small>Total</small>
           </div>
-          <div>
+          <div className="topbar-metric approved">
             <span>{approvedCount}</span>
             <small>Approved</small>
           </div>
-          <div>
+          <div className="topbar-metric rejected">
             <span>{rejectedCount}</span>
             <small>Rejected</small>
           </div>
-        </section>
+        </div>
       )}
 
-      <div className="grid-layout">
-        {!showOutputReview && (
-        <section className="panel intake" id="intake">
-          <div className="panel-title">
-            <Upload size={18} />
-            <h2>Intake</h2>
+      <div className="topbar-actions">
+        <button
+          className="ghost icon-button"
+          onClick={openEpisodeDetails}
+          disabled={!selectedEpisodeId}
+          aria-label="Episode details"
+          title="Episode details"
+        >
+          <FileText size={16} />
+        </button>
+        <button className="secondary" onClick={exportEpisode} disabled={!selectedEpisodeId || Boolean(busy)}>
+          <Download size={16} />
+          Export
+        </button>
+      </div>
+    </header>
+  );
+
+  // ─── PHASE 2: ANALYZING ──────────────────────────────────────────────────
+  if (isAnalyzing) {
+    const progress = analysisEventProgress(visibleAnalysisEvent!);
+    return (
+      <>
+        {topbar}
+        <div className="phase-analyzing">
+          {/* Left card: overall progress */}
+          <div className="panel analyzing-left">
+            <div className="analyzing-header">
+              <div className="analyzing-icon">
+                <Zap size={22} />
+              </div>
+              <div>
+                <h2>Analyzing Episode</h2>
+                <p>Generating clip candidates across platforms</p>
+              </div>
+            </div>
+
+            <div className="analyzing-overall">
+              <div className="analyzing-overall-head">
+                <span>Overall progress</span>
+                <strong>{progress}%</strong>
+              </div>
+              <div className="analysis-progress-track large" aria-label={`Analysis progress ${progress}%`}>
+                <span style={{ width: `${progress}%` }} />
+              </div>
+              <p className="analyzing-sub">
+                {visibleAnalysisEvent!.data?.section_label != null
+                  ? String(visibleAnalysisEvent!.data.section_label)
+                  : visibleAnalysisEvent!.message}
+              </p>
+            </div>
+
+            <div className="analyzing-checklist">
+              {outputSections.map((s) => {
+                const enabled = analysis.sections[s.key].enabled;
+                if (!enabled) return null;
+                const isActive =
+                  visibleAnalysisEvent!.data?.section_label != null &&
+                  String(visibleAnalysisEvent!.data.section_label).toLowerCase().includes(s.label.toLowerCase());
+                return (
+                  <div key={s.key} className={`analyzing-check-row ${isActive ? "active" : ""}`}>
+                    <span
+                      className="analyzing-platform-dot"
+                      style={{ background: platformColors[s.key] ?? "var(--accent)" }}
+                    />
+                    <span className="analyzing-platform-name">{s.label}</span>
+                    <span className="analyzing-platform-status">
+                      {isActive ? <Loader2 size={13} className="spin" /> : <ChevronRight size={13} />}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Right card: per-platform progress rows */}
+          <div className="panel analyzing-right">
+            <div className="panel-title">
+              <Filter size={18} />
+              <h2>Platform Progress</h2>
+            </div>
+            <div className="analyzing-platform-list">
+              {outputSections.map((s) => {
+                const enabled = analysis.sections[s.key].enabled;
+                if (!enabled) return null;
+                const isActive =
+                  visibleAnalysisEvent!.data?.section_label != null &&
+                  String(visibleAnalysisEvent!.data.section_label).toLowerCase().includes(s.label.toLowerCase());
+                const pct = isActive ? progress : 0;
+                return (
+                  <div key={s.key} className={`analyzing-platform-row ${isActive ? "active" : ""}`}>
+                    <div className="analyzing-platform-row-head">
+                      <span
+                        className="analyzing-platform-badge"
+                        style={{ background: platformGradients[s.key] ?? "var(--accent)" }}
+                      >
+                        {s.label[0]}
+                      </span>
+                      <span className="analyzing-platform-label">{s.label}</span>
+                      <span className="analyzing-platform-pct">{isActive ? `${pct}%` : "—"}</span>
+                    </div>
+                    <div className="analysis-progress-track">
+                      <span style={{ width: `${pct}%`, background: platformGradients[s.key] ?? undefined }} />
+                    </div>
+                    {isActive && visibleAnalysisEvent!.message && (
+                      <span className="analyzing-platform-msg">{visibleAnalysisEvent!.message}</span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  // ─── PHASE 3: REVIEW ─────────────────────────────────────────────────────
+  if (showOutputReview) {
+    return (
+      <>
+        {topbar}
+        <div className="phase-review">
+
+          {/* Left: compact config */}
+          <aside className="review-config panel">
+            <div className="panel-title">
+              <Scissors size={18} />
+              <h2>Output Sections</h2>
+            </div>
+
+            <div className="platform-card-grid">
+              {outputSections.map((section) => {
+                const sec = analysis.sections[section.key];
+                const color = platformColors[section.key] ?? "var(--accent)";
+                const gradient = platformGradients[section.key] ?? "var(--accent)";
+                return (
+                  <div
+                    key={section.key}
+                    className={`platform-card ${sec.enabled ? "enabled" : "disabled"}`}
+                    style={{ "--platform-color": color, "--platform-gradient": gradient } as React.CSSProperties}
+                  >
+                    <div className="platform-card-bar" style={{ background: gradient }} />
+                    <div className="platform-card-top">
+                      <div className="platform-card-top-row">
+                        <span className="platform-card-dot" />
+                        <label className="platform-toggle" style={{ marginLeft: "auto" }} onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            checked={sec.enabled}
+                            onChange={(e) => updateSectionEnabled(section.key, e.target.checked)}
+                          />
+                          <span className="platform-toggle-track">
+                            <span className="platform-toggle-thumb" />
+                          </span>
+                        </label>
+                      </div>
+                      <span className="platform-card-name">{section.label}</span>
+                    </div>
+
+                    <div className="platform-card-body">
+                      <div className="platform-card-row">
+                        <span className="platform-card-label">Min</span>
+                        <input
+                          aria-label={`${section.label} min seconds`}
+                          type="number"
+                          min={1}
+                          max={1800}
+                          value={sec.duration_min_seconds ?? ""}
+                          onChange={(e) =>
+                            updateSectionDuration(section.key, "duration_min_seconds", e.target.value === "" ? null : Number(e.target.value))
+                          }
+                        />
+                        <span className="platform-card-unit">s</span>
+                      </div>
+                      <div className="platform-card-row">
+                        <span className="platform-card-label">Max</span>
+                        <input
+                          aria-label={`${section.label} max seconds`}
+                          type="number"
+                          min={1}
+                          max={1800}
+                          value={sec.duration_max_seconds ?? ""}
+                          onChange={(e) =>
+                            updateSectionDuration(section.key, "duration_max_seconds", e.target.value === "" ? null : Number(e.target.value))
+                          }
+                        />
+                        <span className="platform-card-unit">s</span>
+                      </div>
+                      <div className="platform-card-row">
+                        <span className="platform-card-label">Clips</span>
+                        <div className="platform-stepper">
+                          <button
+                            type="button"
+                            className="stepper-btn"
+                            disabled={sec.target_count <= 1}
+                            onClick={() => updateSectionCount(section.key, sec.target_count - 1)}
+                          >−</button>
+                          <span>{sec.target_count}</span>
+                          <button
+                            type="button"
+                            className="stepper-btn"
+                            disabled={sec.target_count >= 10}
+                            onClick={() => updateSectionCount(section.key, sec.target_count + 1)}
+                          >+</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Re-run immediately below cards */}
+            <button className="rerun-button" onClick={analyzeEpisode} disabled={!canAnalyze || Boolean(busy)}>
+              <WandSparkles size={14} />
+              Re-run Analysis
+            </button>
+
+            {visibleAnalysisEvent && (
+              <div className={`analysis-progress ${visibleAnalysisEvent.level}`} aria-live="polite">
+                <div className="analysis-progress-head">
+                  <strong>{analysisEventProgress(visibleAnalysisEvent)}%</strong>
+                  <span>{visibleAnalysisEvent.message}</span>
+                </div>
+                <div className="analysis-progress-track">
+                  <span style={{ width: `${analysisEventProgress(visibleAnalysisEvent)}%` }} />
+                </div>
+              </div>
+            )}
+          </aside>
+
+          {/* Center: clip list */}
+          <section className="review-board panel">
+            <div className="board-head">
+              <div className="panel-title">
+                <Filter size={18} />
+                <h2>Outputs</h2>
+                <span>{clips.length}</span>
+              </div>
+              <div className="filters">
+                <ThemedDropdown
+                  label="Section"
+                  value={sectionFilter}
+                  options={[
+                    { value: "", label: "All sections" },
+                    ...outputSections.map((s) => ({ value: s.targetPlatform, label: s.label }))
+                  ]}
+                  onChange={setSectionFilter}
+                />
+                <ThemedDropdown
+                  label="Status"
+                  value={statusFilter}
+                  options={statusFilterOptions}
+                  onChange={setStatusFilter}
+                />
+              </div>
+            </div>
+            <div className="clip-list">
+              {groupedOutputs.map((section) => (
+                <div key={section.key} className="section-output-group">
+                  <div
+                    className="section-output-title"
+                    style={{ borderLeftColor: platformColors[section.key] ?? "var(--accent-2)" }}
+                  >
+                    {section.label}
+                  </div>
+                  {section.items.map((clip, index) => (
+                    <button
+                      key={clip.id}
+                      className={`clip-row ${selectedClip?.id === clip.id ? "active" : ""}`}
+                      onClick={() => setSelectedClipId(clip.id)}
+                    >
+                      <span className="output-number">{index + 1}</span>
+                      <span className="clip-row-body">
+                        <strong>{clip.metadata[0]?.title || clipLabel(clip)}</strong>
+                        <span className="clip-row-meta">
+                          <small>{formatTime(clip.start_seconds)}–{formatTime(clip.end_seconds)} · {Math.round(clip.duration_seconds)}s</small>
+                          <StatusPill status={clip.status} />
+                        </span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ))}
+              {!clips.length && <div className="empty">No outputs yet</div>}
+            </div>
+          </section>
+
+          {/* Right: clip detail */}
+          <section className="review-detail panel">
+            {selectedClip ? (
+              <>
+                {/* Sticky header */}
+                <div className="detail-sticky-head">
+                  <div
+                    className="detail-platform-banner"
+                    style={{ background: platformGradients[selectedClip.target_platform] ?? "var(--accent)" }}
+                  >
+                    <span className="detail-platform-name">{sectionLabel(selectedClip.target_platform)}</span>
+                  </div>
+                  <div className="detail-head">
+                    <div>
+                      <span className="eyebrow">
+                        <Clock3 size={13} />
+                        {selectedClip.status}
+                      </span>
+                      <h2>{clipLabel(selectedClip)}</h2>
+                      <p>{formatTime(selectedClip.start_seconds)}–{formatTime(selectedClip.end_seconds)}</p>
+                    </div>
+                    <div className="detail-actions-sticky">
+                      <button
+                        className="action-approve"
+                        onClick={() => setClipStatus(selectedClip, "approved")}
+                        disabled={Boolean(busy)}
+                        title="Approve"
+                      >
+                        <CheckCircle2 size={15} />
+                        Approve
+                      </button>
+                      <button
+                        className="action-reject danger"
+                        onClick={() => setClipStatus(selectedClip, "rejected")}
+                        disabled={Boolean(busy)}
+                        title="Reject"
+                      >
+                        <XCircle size={15} />
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Scrollable body */}
+                <div className="detail-body">
+                  <div className="metadata-tabs">
+                    {selectedClip.metadata.map((item, i) => (
+                      <article key={`${selectedClip.id}-meta-${i}`} className="metadata-card">
+                        <strong>{sectionLabel(selectedClip.target_platform)}</strong>
+                        <h3>{item.title}</h3>
+                        <p>{item.caption.replace(/(#\w+\s*)+$/, "").trim()}</p>
+                        {item.hashtags.length > 0 && (
+                          <small className="metadata-hashtags">{item.hashtags.join(" ")}</small>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+
+                  <div className="detail-section">
+                    <span className="detail-section-label reasoning-label">Clip Text</span>
+                    <p className="excerpt">{selectedClip.excerpt}</p>
+                  </div>
+                  <div className="detail-section">
+                    <span className="detail-section-label reasoning-label">Why this clip</span>
+                    <p className="reasoning">{selectedClip.reasoning}</p>
+                  </div>
+
+                  <div className="keyword-panel">
+                    <div className="keyword-panel-head">
+                      <div className="section-kicker">
+                        <Tags size={15} />
+                        YouTube keywords
+                      </div>
+                      <button className="secondary" onClick={() => suggestKeywords(selectedClip)} disabled={Boolean(busy)}>
+                        {busy === "Keywords" ? (
+                          <><Loader2 size={16} className="spin" />Suggesting</>
+                        ) : (
+                          <><Tags size={16} />Suggest</>
+                        )}
+                      </button>
+                    </div>
+                    {keywordError && <p className="render-error" role="alert">{keywordError}</p>}
+                    {keywordSuggestions && (
+                      <div className="keyword-results">
+                        <div className="keyword-source-row">
+                          <span className={`keyword-source ${keywordSuggestions.source}`}>{keywordSuggestions.source}</span>
+                          <small>{keywordSuggestions.query}</small>
+                        </div>
+                        {keywordSuggestions.warning && (
+                          <div className="status-line warning">{keywordSuggestions.warning}</div>
+                        )}
+                        <div className="keyword-groups">
+                          <div>
+                            <strong>SEO keywords</strong>
+                            <div className="keyword-chip-grid">
+                              {keywordSuggestions.seo_keywords.map((item) => (
+                                <span key={item.term} className="keyword-chip" title={item.reason}>
+                                  {item.term}<small>{Math.round(item.score * 100)}%</small>
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                          <div>
+                            <strong>YouTube tags</strong>
+                            <div className="keyword-chip-grid compact">
+                              {keywordSuggestions.youtube_tags.map((tag) => (
+                                <span key={tag} className="keyword-chip secondary-chip">{tag}</span>
+                              ))}
+                            </div>
+                          </div>
+                          <div>
+                            <strong>Hashtags</strong>
+                            <div className="keyword-chip-grid compact">
+                              {keywordSuggestions.hashtags.map((tag) => (
+                                <span key={tag} className="keyword-chip hashtag-chip">{tag}</span>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="render-options">
+                    <div className="section-kicker">
+                      <Activity size={15} />
+                      Render outputs
+                    </div>
+                    {!hasMediaAsset && (
+                      <p className="render-hint">Upload a video or audio asset before rendering.</p>
+                    )}
+                    <div className="toggle-grid">
+                      {renderOptions.map(([key, label]) => (
+                        <label key={key}>
+                          <input
+                            type="checkbox"
+                            checked={renderTypes.includes(key)}
+                            onChange={(e) => updateRenderType(key, e.target.checked)}
+                          />
+                          {label}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="actions">
+                    <button className="danger" onClick={() => deleteOutput(selectedClip)} disabled={Boolean(busy)}>
+                      <Trash2 size={16} />
+                      Delete
+                    </button>
+                    <button
+                      className="secondary"
+                      onClick={() => renderClip(selectedClip)}
+                      disabled={Boolean(busy) || !hasMediaAsset || renderTypes.length === 0}
+                    >
+                      {busy === "Render" ? (
+                        <><Loader2 size={16} className="spin" />Rendering…</>
+                      ) : (
+                        <><Play size={16} />Render</>
+                      )}
+                    </button>
+                  </div>
+
+                  {renderError && <p className="render-error" role="alert">{renderError}</p>}
+
+                  <div className="render-list">
+                    {selectedClip.rendered_clips.filter(showRenderedClip).map((rendered) =>
+                      rendered.status === "completed" ? (
+                        <div key={rendered.id} className="render-item completed">
+                          <div className="render-item-label">
+                            <span>{renderTypeLabel(rendered.render_type)}</span>
+                            <a
+                              href={api.downloadRenderUrl(rendered.id)}
+                              download={rendered.filename ?? true}
+                              className="render-download-link"
+                              title="Download"
+                            >
+                              <Download size={14} />
+                            </a>
+                          </div>
+                          {rendered.render_type === "video" ? (
+                            <video className="render-preview" controls preload="metadata" src={api.streamRenderUrl(rendered.id)} />
+                          ) : (
+                            <audio className="render-preview" controls preload="metadata" src={api.streamRenderUrl(rendered.id)} />
+                          )}
+                        </div>
+                      ) : (
+                        <div key={rendered.id} className={`render-item ${rendered.status}`}>
+                          <span>{renderTypeLabel(rendered.render_type)} · {rendered.status}</span>
+                          {rendered.error && <small>{rendered.error}</small>}
+                        </div>
+                      )
+                    )}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="detail-empty">
+                <Filter size={32} />
+                <strong>Select a clip</strong>
+                <span>Click any output from the list to review it here</span>
+              </div>
+            )}
+          </section>
+        </div>
+      </>
+    );
+  }
+
+  // ─── PHASE 1: SETUP ──────────────────────────────────────────────────────
+  return (
+    <>
+      {topbar}
+      <div className="phase-setup">
+
+        {/* LEFT: Intake */}
+        <div className="setup-left panel">
+          <div className="setup-section-head">
+            <Upload size={16} />
+            <h2>Episode Context</h2>
           </div>
 
           <form className="stack" onSubmit={saveContext}>
@@ -229,7 +745,7 @@ export function EpisodeWorkspace({
                 Guest name
                 <input
                   value={contextForm.guest_name}
-                  onChange={(event) => setContextForm({ ...contextForm, guest_name: event.target.value })}
+                  onChange={(e) => setContextForm({ ...contextForm, guest_name: e.target.value })}
                   placeholder="Guest name"
                 />
               </label>
@@ -237,7 +753,7 @@ export function EpisodeWorkspace({
                 Company
                 <input
                   value={contextForm.guest_company}
-                  onChange={(event) => setContextForm({ ...contextForm, guest_company: event.target.value })}
+                  onChange={(e) => setContextForm({ ...contextForm, guest_company: e.target.value })}
                   placeholder="Guest company"
                 />
               </label>
@@ -246,7 +762,7 @@ export function EpisodeWorkspace({
               Role
               <input
                 value={contextForm.guest_role}
-                onChange={(event) => setContextForm({ ...contextForm, guest_role: event.target.value })}
+                onChange={(e) => setContextForm({ ...contextForm, guest_role: e.target.value })}
                 placeholder="Guest role or title"
               />
             </label>
@@ -254,51 +770,54 @@ export function EpisodeWorkspace({
               Ideal Customer Profile
               <textarea
                 value={contextForm.icp}
-                onChange={(event) => setContextForm({ ...contextForm, icp: event.target.value })}
+                onChange={(e) => setContextForm({ ...contextForm, icp: e.target.value })}
                 placeholder="Describe the ideal audience for these outputs"
               />
             </label>
-            <label>
-              Hot topic
-              <input
-                value={contextForm.hot_topic}
-                onChange={(event) => setContextForm({ ...contextForm, hot_topic: event.target.value })}
-                placeholder="Main topic or angle for this episode"
-              />
-            </label>
-            <label>
-              Episode plan
-              <textarea
-                value={contextForm.episode_plan}
-                onChange={(event) => setContextForm({ ...contextForm, episode_plan: event.target.value })}
-                placeholder="Optional notes for what to find or avoid"
-              />
-            </label>
-            <button type="submit" disabled={!selectedEpisodeId || Boolean(busy)}>
+            <div className="two-col">
+              <label>
+                Hot topic
+                <input
+                  value={contextForm.hot_topic}
+                  onChange={(e) => setContextForm({ ...contextForm, hot_topic: e.target.value })}
+                  placeholder="Main topic or angle"
+                />
+              </label>
+              <label>
+                Episode plan
+                <input
+                  value={contextForm.episode_plan}
+                  onChange={(e) => setContextForm({ ...contextForm, episode_plan: e.target.value })}
+                  placeholder="Notes on what to find or avoid"
+                />
+              </label>
+            </div>
+            <button type="submit" className="secondary" disabled={!selectedEpisodeId || Boolean(busy)}>
               <CheckCircle2 size={16} />
               Save Context
             </button>
           </form>
 
-          <div className="stack upload-block">
-            <div className="section-kicker">
+          {/* Assets */}
+          <div className="setup-block">
+            <div className="setup-block-head">
               <Layers3 size={15} />
-              Assets
+              <span>Assets</span>
             </div>
-            <div className="asset-upload-grid">
-              <form className="asset-upload-row" onSubmit={(event) => uploadAsset(event, "audio")}>
-                <div className="asset-upload-head">
-                  <Mic2 size={16} />
-                  <strong>Audio</strong>
+            <div className="setup-asset-grid">
+              <form className="setup-asset-card" onSubmit={(e) => uploadAsset(e, "audio")}>
+                <div className="setup-asset-icon">
+                  <Mic2 size={20} />
                 </div>
+                <strong>Audio</strong>
                 <input
                   key={`${selectedEpisodeId}-audio`}
                   type="file"
                   accept="audio/*"
-                  onChange={(event) => setAudioAssetFile(event.currentTarget.files?.[0] ?? null)}
+                  onChange={(e) => setAudioAssetFile(e.currentTarget.files?.[0] ?? null)}
                 />
                 <button type="submit" disabled={!audioAssetFile || !selectedEpisodeId || Boolean(busy)}>
-                  <Mic2 size={16} />
+                  <Mic2 size={15} />
                   Upload &amp; Transcribe
                 </button>
                 {transcriptionEvent?.episode_id === selectedEpisodeId && (
@@ -312,10 +831,7 @@ export function EpisodeWorkspace({
                           <span className="transcription-percent">{transcriptionEvent.progress}%</span>
                         </div>
                         <div className="transcription-progress-bar">
-                          <div
-                            className="transcription-progress-fill"
-                            style={{ width: `${transcriptionEvent.progress}%` }}
-                          />
+                          <div className="transcription-progress-fill" style={{ width: `${transcriptionEvent.progress}%` }} />
                         </div>
                       </>
                     )}
@@ -325,29 +841,31 @@ export function EpisodeWorkspace({
                   </div>
                 )}
               </form>
-              <form className="asset-upload-row" onSubmit={(event) => uploadAsset(event, "video")}>
-                <div className="asset-upload-head">
-                  <FileVideo size={16} />
-                  <strong>Video</strong>
+
+              <form className="setup-asset-card" onSubmit={(e) => uploadAsset(e, "video")}>
+                <div className="setup-asset-icon">
+                  <FileVideo size={20} />
                 </div>
+                <strong>Video</strong>
                 <input
                   key={`${selectedEpisodeId}-video`}
                   type="file"
                   accept="video/*"
-                  onChange={(event) => setVideoAssetFile(event.currentTarget.files?.[0] ?? null)}
+                  onChange={(e) => setVideoAssetFile(e.currentTarget.files?.[0] ?? null)}
                 />
                 <button type="submit" disabled={!videoAssetFile || !selectedEpisodeId || Boolean(busy)}>
-                  <FileVideo size={16} />
+                  <FileVideo size={15} />
                   Upload Video
                 </button>
               </form>
             </div>
           </div>
 
-          <form className="stack upload-block" onSubmit={uploadDocuments}>
-            <div className="section-kicker">
+          {/* Documents */}
+          <form className="setup-block stack" onSubmit={uploadDocuments}>
+            <div className="setup-block-head">
               <FileText size={15} />
-              Documents
+              <span>Documents</span>
             </div>
             <div className="upload-row">
               <input
@@ -355,32 +873,33 @@ export function EpisodeWorkspace({
                 type="file"
                 multiple
                 accept={DOCUMENT_ACCEPT}
-                onChange={(event) => setDocumentFiles(Array.from(event.currentTarget.files ?? []))}
+                onChange={(e) => setDocumentFiles(Array.from(e.currentTarget.files ?? []))}
               />
               <button type="submit" disabled={!canUploadDocuments}>
                 <FileText size={16} />
-                Upload Documents
+                Upload
               </button>
             </div>
             {documentFiles.length > 0 && (
               <div className="selected-file-list" aria-label="Selected documents">
-                {documentFiles.map((file) => (
-                  <span key={`${file.name}-${file.lastModified}`}>{file.name}</span>
+                {documentFiles.map((f) => (
+                  <span key={`${f.name}-${f.lastModified}`}>{f.name}</span>
                 ))}
               </div>
             )}
           </form>
 
-          <form className="stack upload-block transcript-upload-block" onSubmit={uploadTranscript}>
-            <div className="section-kicker">
+          {/* Transcript */}
+          <form className="setup-block stack" onSubmit={uploadTranscript}>
+            <div className="setup-block-head">
               <FileText size={15} />
-              Transcript
+              <span>Transcript</span>
             </div>
             <label>
               <textarea
                 className="transcript-box"
                 value={transcriptText}
-                onChange={(event) => setTranscriptText(event.target.value)}
+                onChange={(e) => setTranscriptText(e.target.value)}
                 placeholder="Paste timestamped transcript"
               />
             </label>
@@ -388,396 +907,132 @@ export function EpisodeWorkspace({
               key={`${selectedEpisodeId}-transcript`}
               type="file"
               accept={TRANSCRIPT_ACCEPT}
-              onChange={(event) => setTranscriptFile(event.currentTarget.files?.[0] ?? null)}
+              onChange={(e) => setTranscriptFile(e.currentTarget.files?.[0] ?? null)}
             />
-            {transcriptFile && (
-              <p className="upload-hint">Transcript file selected — will be parsed for timestamps.</p>
-            )}
+            {transcriptFile && <p className="upload-hint">Transcript file selected — will be parsed for timestamps.</p>}
             <button type="submit" disabled={!canUploadTranscript}>
               <Upload size={16} />
               Parse Transcript
             </button>
           </form>
-        </section>
-        )}
+        </div>
 
-        <section className="panel controls" id="instructions">
-          <div className="panel-title">
-            <Scissors size={18} />
+        {/* RIGHT: Output Sections + Run Analysis */}
+        <div className="setup-right panel">
+          <div className="setup-section-head">
+            <Scissors size={16} />
             <h2>Output Sections</h2>
           </div>
-          <div className="section-grid">
-            {outputSections.map((section) => (
-              <div key={section.key} className="section-row">
-                <input
-                  aria-label={`${section.label} enabled`}
-                  type="checkbox"
-                  checked={analysis.sections[section.key].enabled}
-                  onChange={(event) => updateSectionEnabled(section.key, event.target.checked)}
-                />
-                <span className="section-copy">
-                  <strong>{section.label}</strong>
-                  <small>
-                    {formatDurationRange(
-                      analysis.sections[section.key].duration_min_seconds,
-                      analysis.sections[section.key].duration_max_seconds
-                    )}
-                  </small>
-                </span>
-                <span className="section-field">
-                  <span>Min sec</span>
-                  <input
-                    aria-label={`${section.label} min seconds`}
-                    min={1}
-                    max={1800}
-                    type="number"
-                    value={analysis.sections[section.key].duration_min_seconds ?? ""}
-                    onChange={(event) =>
-                      updateSectionDuration(
-                        section.key,
-                        "duration_min_seconds",
-                        event.target.value === "" ? null : Number(event.target.value)
-                      )
-                    }
-                  />
-                </span>
-                <span className="section-field">
-                  <span>Max sec</span>
-                  <input
-                    aria-label={`${section.label} max seconds`}
-                    min={1}
-                    max={1800}
-                    type="number"
-                    value={analysis.sections[section.key].duration_max_seconds ?? ""}
-                    onChange={(event) =>
-                      updateSectionDuration(
-                        section.key,
-                        "duration_max_seconds",
-                        event.target.value === "" ? null : Number(event.target.value)
-                      )
-                    }
-                  />
-                </span>
-                <span className="section-field">
-                  <span>Count</span>
-                  <input
-                    aria-label={`${section.label} count`}
-                    min={1}
-                    max={10}
-                    type="number"
-                    value={analysis.sections[section.key].target_count}
-                    onChange={(event) => updateSectionCount(section.key, Number(event.target.value))}
-                  />
-                </span>
-              </div>
-            ))}
+
+          <div className="platform-card-grid">
+            {outputSections.map((section) => {
+              const sec = analysis.sections[section.key];
+              const color = platformColors[section.key] ?? "var(--accent)";
+              const gradient = platformGradients[section.key] ?? "var(--accent)";
+              return (
+                <div
+                  key={section.key}
+                  className={`platform-card ${sec.enabled ? "enabled" : "disabled"}`}
+                  style={{ "--platform-color": color, "--platform-gradient": gradient } as React.CSSProperties}
+                >
+                  <div className="platform-card-bar" style={{ background: gradient }} />
+                  <div className="platform-card-top">
+                    <div className="platform-card-top-row">
+                      <span className="platform-card-dot" />
+                      <label className="platform-toggle" style={{ marginLeft: "auto" }}>
+                        <input
+                          type="checkbox"
+                          checked={sec.enabled}
+                          onChange={(e) => updateSectionEnabled(section.key, e.target.checked)}
+                        />
+                        <span className="platform-toggle-track">
+                          <span className="platform-toggle-thumb" />
+                        </span>
+                      </label>
+                    </div>
+                    <span className="platform-card-name">{section.label}</span>
+                  </div>
+
+                  <div className="platform-card-body">
+                    <div className="platform-card-row">
+                      <span className="platform-card-label">Min</span>
+                      <input
+                        aria-label={`${section.label} min seconds`}
+                        type="number"
+                        min={1}
+                        max={1800}
+                        value={sec.duration_min_seconds ?? ""}
+                        disabled={!sec.enabled}
+                        onChange={(e) =>
+                          updateSectionDuration(section.key, "duration_min_seconds", e.target.value === "" ? null : Number(e.target.value))
+                        }
+                      />
+                      <span className="platform-card-unit">s</span>
+                    </div>
+                    <div className="platform-card-row">
+                      <span className="platform-card-label">Max</span>
+                      <input
+                        aria-label={`${section.label} max seconds`}
+                        type="number"
+                        min={1}
+                        max={1800}
+                        value={sec.duration_max_seconds ?? ""}
+                        disabled={!sec.enabled}
+                        onChange={(e) =>
+                          updateSectionDuration(section.key, "duration_max_seconds", e.target.value === "" ? null : Number(e.target.value))
+                        }
+                      />
+                      <span className="platform-card-unit">s</span>
+                    </div>
+                    <div className="platform-card-row">
+                      <span className="platform-card-label">Clips</span>
+                      <div className="platform-stepper">
+                        <button
+                          type="button"
+                          className="stepper-btn"
+                          disabled={!sec.enabled || sec.target_count <= 1}
+                          onClick={() => updateSectionCount(section.key, sec.target_count - 1)}
+                        >−</button>
+                        <span>{sec.target_count}</span>
+                        <button
+                          type="button"
+                          className="stepper-btn"
+                          disabled={!sec.enabled || sec.target_count >= 10}
+                          onClick={() => updateSectionCount(section.key, sec.target_count + 1)}
+                        >+</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
-          <label>
+
+          {/* Run Analysis right below cards */}
+          <div className="setup-run-footer">
+            {!canAnalyze && (
+              <div className="setup-run-hints">
+                {!selectedEpisodeId && <span>⚠ Select or create an episode</span>}
+                {selectedEpisodeId && !outputSections.some((s) => analysis.sections[s.key].enabled) && (
+                  <span>⚠ Enable at least one section</span>
+                )}
+              </div>
+            )}
+            <button className="analysis-run-button" onClick={analyzeEpisode} disabled={!canAnalyze || Boolean(busy)}>
+              <WandSparkles size={16} />
+              Run Analysis
+            </button>
+          </div>
+
+          <label className="setup-direction-label">
             Optional direction
             <textarea
               value={analysis.custom_instructions ?? ""}
-              onChange={(event) => setAnalysis({ ...analysis, custom_instructions: event.target.value })}
+              onChange={(e) => setAnalysis({ ...analysis, custom_instructions: e.target.value })}
               placeholder="Focus on AI governance, avoid salesy outputs"
             />
           </label>
-          <button className="analysis-run-button" onClick={analyzeEpisode} disabled={!canAnalyze}>
-            <WandSparkles size={16} />
-            Run Analysis
-          </button>
-          {visibleAnalysisEvent && (
-            <div className={`analysis-progress ${visibleAnalysisEvent.level}`} aria-live="polite">
-              <div className="analysis-progress-head">
-                <strong>{analysisEventProgress(visibleAnalysisEvent)}%</strong>
-                <span>
-                  {visibleAnalysisEvent.data?.section_label != null
-                    ? String(visibleAnalysisEvent.data.section_label)
-                    : visibleAnalysisEvent.message}
-                </span>
-              </div>
-              <div
-                className="analysis-progress-track"
-                aria-label={`Analysis progress ${analysisEventProgress(visibleAnalysisEvent)}%`}
-              >
-                <span style={{ width: `${analysisEventProgress(visibleAnalysisEvent)}%` }} />
-              </div>
-              {visibleAnalysisEvent.data?.section_label != null && (
-                <span className="analysis-progress-sub">{visibleAnalysisEvent.message}</span>
-              )}
-            </div>
-          )}
-        </section>
-
-        {showOutputReview && (
-        <section className="panel board" id="board">
-          <div className="board-head">
-            <div className="panel-title">
-              <Filter size={18} />
-              <h2>Outputs</h2>
-            </div>
-            <div className="filters">
-              <ThemedDropdown
-                label="Section"
-                value={sectionFilter}
-                options={[
-                  { value: "", label: "All sections" },
-                  ...outputSections.map((section) => ({
-                    value: section.targetPlatform,
-                    label: section.label
-                  }))
-                ]}
-                onChange={setSectionFilter}
-              />
-              <ThemedDropdown
-                label="Status"
-                value={statusFilter}
-                options={statusFilterOptions}
-                onChange={setStatusFilter}
-              />
-            </div>
-          </div>
-          <div className="clip-list">
-            {groupedOutputs.map((section) => (
-              <div key={section.key} className="section-output-group">
-                <div className="section-output-title">{section.label}</div>
-                {section.items.map((clip, index) => (
-                  <button
-                    key={clip.id}
-                    className={`clip-row ${selectedClip?.id === clip.id ? "active" : ""}`}
-                    onClick={() => setSelectedClipId(clip.id)}
-                  >
-                    <span className="output-number">{index + 1}</span>
-                    <span>
-                      <strong>{clipLabel(clip)}</strong>
-                      <small>
-                        {formatTime(clip.start_seconds)}-{formatTime(clip.end_seconds)} ·{" "}
-                        {Math.round(clip.duration_seconds)}s · {clip.status}
-                      </small>
-                    </span>
-                  </button>
-                ))}
-              </div>
-            ))}
-            {!clips.length && <div className="empty">No outputs yet</div>}
-          </div>
-        </section>
-        )}
-
-        {showOutputReview && (
-        <section className="panel detail">
-          {selectedClip ? (
-            <>
-              <div className="detail-head">
-                <div>
-                  <span className="eyebrow">
-                    <Clock3 size={14} />
-                    {selectedClip.status}
-                  </span>
-                  <h2>{clipLabel(selectedClip)}</h2>
-                  <p>
-                    {formatTime(selectedClip.start_seconds)}-{formatTime(selectedClip.end_seconds)}
-                  </p>
-                </div>
-              </div>
-              <p className="excerpt">{selectedClip.excerpt}</p>
-              <p className="reasoning">{selectedClip.reasoning}</p>
-
-              <div className="metadata-tabs">
-                {selectedClip.metadata.map((item, index) => (
-                  <article key={`${selectedClip.id}-metadata-${index}`} className="metadata-card">
-                    <strong>{sectionLabel(selectedClip.target_platform)}</strong>
-                    <h3>{item.title}</h3>
-                    <p>{item.caption.replace(/(#\w+\s*)+$/, "").trim()}</p>
-                    {item.hashtags.length > 0 && (
-                      <small className="metadata-hashtags">{item.hashtags.join(" ")}</small>
-                    )}
-                  </article>
-                ))}
-              </div>
-
-              <div className="keyword-panel">
-                <div className="keyword-panel-head">
-                  <div className="section-kicker">
-                    <Tags size={15} />
-                    YouTube keywords
-                  </div>
-                  <button
-                    className="secondary"
-                    onClick={() => suggestKeywords(selectedClip)}
-                    disabled={Boolean(busy)}
-                  >
-                    {busy === "Keywords" ? (
-                      <>
-                        <Loader2 size={16} className="spin" />
-                        Suggesting
-                      </>
-                    ) : (
-                      <>
-                        <Tags size={16} />
-                        Suggest
-                      </>
-                    )}
-                  </button>
-                </div>
-                {keywordError && (
-                  <p className="render-error" role="alert">
-                    {keywordError}
-                  </p>
-                )}
-                {keywordSuggestions && (
-                  <div className="keyword-results">
-                    <div className="keyword-source-row">
-                      <span className={`keyword-source ${keywordSuggestions.source}`}>
-                        {keywordSuggestions.source}
-                      </span>
-                      <small>{keywordSuggestions.query}</small>
-                    </div>
-                    {keywordSuggestions.warning && (
-                      <div className="status-line warning">{keywordSuggestions.warning}</div>
-                    )}
-                    <div className="keyword-groups">
-                      <div>
-                        <strong>SEO keywords</strong>
-                        <div className="keyword-chip-grid">
-                          {keywordSuggestions.seo_keywords.map((item) => (
-                            <span key={item.term} className="keyword-chip" title={item.reason}>
-                              {item.term}
-                              <small>{Math.round(item.score * 100)}%</small>
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                      <div>
-                        <strong>YouTube tags</strong>
-                        <div className="keyword-chip-grid compact">
-                          {keywordSuggestions.youtube_tags.map((tag) => (
-                            <span key={tag} className="keyword-chip secondary-chip">
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                      <div>
-                        <strong>Hashtags</strong>
-                        <div className="keyword-chip-grid compact">
-                          {keywordSuggestions.hashtags.map((tag) => (
-                            <span key={tag} className="keyword-chip hashtag-chip">
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="render-options">
-                <div className="section-kicker">
-                  <Activity size={15} />
-                  Render outputs
-                </div>
-                {!hasMediaAsset && (
-                  <p className="render-hint">Upload a video or audio asset before rendering outputs.</p>
-                )}
-                <div className="toggle-grid">
-                  {renderOptions.map(([key, label]) => (
-                    <label key={key}>
-                      <input
-                        type="checkbox"
-                        checked={renderTypes.includes(key)}
-                        onChange={(event) => updateRenderType(key, event.target.checked)}
-                      />
-                      {label}
-                    </label>
-                  ))}
-                </div>
-              </div>
-
-              <div className="actions">
-                <button onClick={() => setClipStatus(selectedClip, "approved")} disabled={Boolean(busy)}>
-                  <CheckCircle2 size={16} />
-                  Approve
-                </button>
-                <button className="danger" onClick={() => setClipStatus(selectedClip, "rejected")} disabled={Boolean(busy)}>
-                  <XCircle size={16} />
-                  Reject
-                </button>
-                <button className="danger" onClick={() => deleteOutput(selectedClip)} disabled={Boolean(busy)}>
-                  <Trash2 size={16} />
-                  Delete
-                </button>
-                <button
-                  className="secondary"
-                  onClick={() => renderClip(selectedClip)}
-                  disabled={Boolean(busy) || !hasMediaAsset || renderTypes.length === 0}
-                >
-                  {busy === "Render" ? (
-                    <>
-                      <Loader2 size={16} className="spin" />
-                      {selectedEpisode.media_analysis_status === "running"
-                        ? "Refining boundaries…"
-                        : "Rendering…"}
-                    </>
-                  ) : (
-                    <>
-                      <Play size={16} />
-                      Render
-                    </>
-                  )}
-                </button>
-              </div>
-
-              {renderError && (
-                <p className="render-error" role="alert">
-                  {renderError}
-                </p>
-              )}
-
-              <div className="render-list">
-                {selectedClip.rendered_clips.filter(showRenderedClip).map((rendered) =>
-                  rendered.status === "completed" ? (
-                    <div key={rendered.id} className="render-item completed">
-                      <div className="render-item-label">
-                        <span>{renderTypeLabel(rendered.render_type)}</span>
-                        <a
-                          href={api.downloadRenderUrl(rendered.id)}
-                          download={rendered.filename ?? true}
-                          className="render-download-link"
-                          title="Download"
-                        >
-                          <Download size={14} />
-                        </a>
-                      </div>
-                      {rendered.render_type === "video" ? (
-                        <video
-                          className="render-preview"
-                          controls
-                          preload="metadata"
-                          src={api.streamRenderUrl(rendered.id)}
-                        />
-                      ) : (
-                        <audio
-                          className="render-preview"
-                          controls
-                          preload="metadata"
-                          src={api.streamRenderUrl(rendered.id)}
-                        />
-                      )}
-                    </div>
-                  ) : (
-                    <div key={rendered.id} className={`render-item ${rendered.status}`}>
-                      <span>{renderTypeLabel(rendered.render_type)} · {rendered.status}</span>
-                      {rendered.error && <small>{rendered.error}</small>}
-                    </div>
-                  )
-                )}
-              </div>
-            </>
-          ) : (
-            <div className="empty">Select an output</div>
-          )}
-        </section>
-        )}
+        </div>
       </div>
     </>
   );
