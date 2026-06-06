@@ -760,17 +760,57 @@ def _section_drafts_from_response(
     for raw in raw_clips:
         if not isinstance(raw, dict):
             continue
+
+        # Parse optional multi-segment array
+        parsed_segments: list[dict] | None = None
+        raw_segs = raw.get("segments")
+        logger.debug(
+            "Clip raw segments section={} raw_segs={}",
+            job.spec.key,
+            raw_segs,
+        )
+        if isinstance(raw_segs, list) and len(raw_segs) >= 2:
+            valid_segs = []
+            for seg in raw_segs:
+                if not isinstance(seg, dict):
+                    continue
+                s = _optional_float(seg.get("start_seconds"))
+                e = _optional_float(seg.get("end_seconds"))
+                if s is not None and e is not None and e > s:
+                    valid_segs.append({"start": s, "end": e})
+            if len(valid_segs) >= 2:
+                parsed_segments = sorted(valid_segs, key=lambda x: x["start"])
+                logger.info(
+                    "Multi-segment clip parsed section={} segment_count={} segments={}",
+                    job.spec.key,
+                    len(parsed_segments),
+                    parsed_segments,
+                )
+
         start_raw = _optional_float(raw.get("start_seconds"))
         end_raw = _optional_float(raw.get("end_seconds"))
-        if start_raw is None or end_raw is None:
+
+        # Derive span from segments when available
+        if parsed_segments:
+            start_raw = parsed_segments[0]["start"]
+            end_raw = parsed_segments[-1]["end"]
+        elif start_raw is None or end_raw is None:
             continue
-        duration = end_raw - start_raw
+
+        # Duration: sum of stitched segments, or simple span
+        if parsed_segments:
+            duration = sum(s["end"] - s["start"] for s in parsed_segments)
+            suffix = " (stitched)"
+        else:
+            duration = end_raw - start_raw  # type: ignore[operator]
+            suffix = ""
+
         if duration < job.spec.min_seconds or duration > job.spec.max_seconds:
             had_duration_violations = True
             reason = (
-                f"too short ({round(duration, 1)}s < {job.spec.min_seconds}s minimum)"
+                f"too short ({round(duration, 1)}s{suffix} < {job.spec.min_seconds}s minimum)"
                 if duration < job.spec.min_seconds
-                else f"too long ({round(duration, 1)}s > {job.spec.max_seconds}s maximum)"
+                else f"too long ({round(duration, 1)}s{suffix} > {job.spec.max_seconds}s maximum)"
             )
             rejected.append(_RejectedClip(
                 start_seconds=start_raw,
@@ -778,6 +818,7 @@ def _section_drafts_from_response(
                 duration=round(duration, 1),
                 reason=reason,
             ))
+
         window = _coerce_section_window(raw, segments, job)
         if window is None:
             continue
@@ -796,11 +837,12 @@ def _section_drafts_from_response(
             target_platform=job.spec.target_platform,
             start_seconds=round(start, 3),
             end_seconds=round(end, 3),
+            segments=parsed_segments,
             excerpt=transcript_excerpt,
             reasoning=_clip_text(str(raw.get("reasoning") or "Selected by the section specialist."), 700),
             metadata_by_platform=metadata,
         )
-        if not _is_duplicate_window(drafts, draft.start_seconds, draft.end_seconds):
+        if not _is_duplicate_window(drafts, draft.start_seconds, draft.end_seconds, draft.segments):
             drafts.append(draft)
         if len(drafts) >= job.target_count:
             break
@@ -814,7 +856,7 @@ def _merge_section_drafts(
 ) -> list[DraftClip]:
     merged = list(accepted)
     for candidate in candidates:
-        if not _is_duplicate_window(merged, candidate.start_seconds, candidate.end_seconds):
+        if not _is_duplicate_window(merged, candidate.start_seconds, candidate.end_seconds, candidate.segments):
             merged.append(candidate)
         if len(merged) >= target_count:
             break

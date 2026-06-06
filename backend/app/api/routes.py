@@ -87,7 +87,7 @@ from app.services.llm_files import (
     supported_openai_input_file_extensions_text,
 )
 from app.services.observability import langfuse_status
-from app.services.rendering import RenderPreconditionError, render_clip
+from app.services.rendering import RenderPreconditionError, extract_audio_from_video, render_clip
 from app.services.transcripts import parse_transcript
 from app.services.youtube_keywords import suggest_keywords_for_clip
 
@@ -492,6 +492,36 @@ async def upload_asset(
                 content_type=file.content_type,
             )
 
+    # When a video is uploaded with no existing audio asset, extract audio from it
+    # so WhisperX can transcribe it and audio renders have a dedicated source.
+    if asset_type == "video" and is_transcribable_upload(file.filename, file.content_type):
+        existing_audio = await session.scalar(
+            select(func.count()).select_from(Asset).where(
+                Asset.episode_id == episode_id, Asset.asset_type == "audio"
+            )
+        )
+        existing_segments = await session.scalar(
+            select(func.count()).select_from(WhisperxSegment).where(WhisperxSegment.episode_id == episode_id)
+        )
+        if existing_audio:
+            logger.info(
+                "Skipping video audio extraction — episode already has an audio asset episode_id={}",
+                episode_id,
+            )
+        elif existing_segments:
+            logger.info(
+                "Skipping video audio extraction — episode already has {} whisperx segments episode_id={}",
+                existing_segments,
+                episode_id,
+            )
+        else:
+            background_tasks.add_task(
+                _extract_video_audio_background,
+                episode_id=episode_id,
+                video_path=path,
+                video_filename=file.filename or path.name,
+            )
+
     return _asset_read(asset)
 
 
@@ -614,6 +644,71 @@ async def _transcribe_audio_background(
             "first_timestamp": parsed[0].start_seconds if parsed else None,
             "last_timestamp": parsed[-1].end_seconds if parsed else None,
         },
+    )
+
+
+async def _extract_video_audio_background(
+    episode_id: str, video_path: Path, video_filename: str
+) -> None:
+    """Background task: extract audio from a video asset, save it as an audio Asset, then run WhisperX."""
+    from app.db.session import AsyncSessionLocal
+
+    stem = Path(video_filename).stem
+    audio_filename = f"{stem}_audio.m4a"
+    settings = get_settings()
+    audio_dir = settings.uploads_dir / episode_id / "audio"
+    audio_path = audio_dir / audio_filename
+
+    logger.info(
+        "Background audio extraction started episode_id={} video_path={} audio_path={}",
+        episode_id,
+        video_path,
+        audio_path,
+    )
+    await publish_transcription_event(
+        episode_id,
+        "transcription.started",
+        "Extracting audio from video…",
+        progress=2,
+        data={"filename": video_filename},
+    )
+
+    try:
+        extract_audio_from_video(video_path, audio_path)
+    except Exception as exc:
+        logger.exception(
+            "Audio extraction failed episode_id={} error={}", episode_id, exc
+        )
+        await publish_transcription_event(
+            episode_id,
+            "transcription.error",
+            f"Audio extraction failed: {exc}",
+            progress=0,
+            data={"error": str(exc)},
+        )
+        return
+
+    async with AsyncSessionLocal() as session:
+        audio_asset = Asset(
+            episode_id=episode_id,
+            asset_type="audio",
+            filename=audio_filename,
+            content_type="audio/mp4",
+            path=str(audio_path),
+        )
+        session.add(audio_asset)
+        await session.commit()
+        logger.info(
+            "Audio asset saved episode_id={} asset_id={} path={}",
+            episode_id,
+            audio_asset.id,
+            audio_path,
+        )
+
+    await _transcribe_audio_background(
+        episode_id=episode_id,
+        path=audio_path,
+        content_type="audio/mp4",
     )
 
 
@@ -1245,6 +1340,9 @@ async def _episode_read(session: AsyncSession, episode: Episode) -> EpisodeRead:
         transcript_segment_count=await _count(
             session, TranscriptSegment, TranscriptSegment.episode_id == episode.id
         ),
+        whisperx_segment_count=await _count(
+            session, WhisperxSegment, WhisperxSegment.episode_id == episode.id
+        ),
         whisperx_duration_seconds=whisperx_duration,
     )
 
@@ -1311,6 +1409,7 @@ def _clip_read(clip: ClipCandidate) -> ClipRead:
         start_seconds=clip.start_seconds,
         end_seconds=clip.end_seconds,
         duration_seconds=clip.duration_seconds,
+        segments=clip.segments,
         excerpt=clip.excerpt,
         reasoning=clip.reasoning,
         metadata=clip.metadata_items,

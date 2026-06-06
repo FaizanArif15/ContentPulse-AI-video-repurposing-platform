@@ -154,6 +154,7 @@ class ClipCandidate(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(String(64), default="recommended")
     start_seconds: Mapped[float] = mapped_column(Float)
     end_seconds: Mapped[float] = mapped_column(Float)
+    segments: Mapped[list[dict] | None] = mapped_column(JSON, nullable=True, default=None)
     excerpt: Mapped[str] = mapped_column(Text)
     reasoning: Mapped[str] = mapped_column(Text)
 
@@ -167,6 +168,11 @@ class ClipCandidate(Base, TimestampMixin):
 
     @property
     def duration_seconds(self) -> float:
+        if self.segments and len(self.segments) >= 2:
+            return round(
+                sum(s["end"] - s["start"] for s in self.segments if isinstance(s, dict) and "start" in s and "end" in s),
+                3,
+            )
         return round(self.end_seconds - self.start_seconds, 3)
 
 

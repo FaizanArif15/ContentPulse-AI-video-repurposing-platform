@@ -9,6 +9,7 @@ export type Episode = {
   asset_count: number;
   media_asset_count: number;
   transcript_segment_count: number;
+  whisperx_segment_count: number;
   whisperx_duration_seconds?: number | null;
 };
 
@@ -84,6 +85,11 @@ export type AiProviderStatus = {
   ollama_configured: boolean;
 };
 
+export type ClipSegment = {
+  start: number;
+  end: number;
+};
+
 export type Clip = {
   id: string;
   episode_id: string;
@@ -92,6 +98,7 @@ export type Clip = {
   start_seconds: number;
   end_seconds: number;
   duration_seconds: number;
+  segments?: ClipSegment[] | null;
   excerpt: string;
   reasoning: string;
   metadata: ClipMetadata[];

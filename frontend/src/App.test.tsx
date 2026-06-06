@@ -60,18 +60,10 @@ describe("App", () => {
       })
     );
     render(<App />);
-    expect(await screen.findByText("Outputs")).toBeInTheDocument();
-    expect(within(screen.getByLabelText("Output metrics")).getByText("Rejected")).toBeInTheDocument();
-    expect(screen.getByText("Output Sections")).toBeInTheDocument();
-    expect(screen.getByText("30-60s")).toBeInTheDocument();
-    expect(screen.getByText("3-6m")).toBeInTheDocument();
-    expect(screen.getByLabelText("TikTok enabled")).not.toBeChecked();
-    expect(screen.getByLabelText("Reels enabled")).not.toBeChecked();
-    expect(screen.getByLabelText("TikTok min seconds")).toHaveValue(30);
-    expect(screen.getByLabelText("TikTok max seconds")).toHaveValue(60);
-    expect(screen.getByLabelText("TikTok count")).toHaveValue(3);
-    fireEvent.change(screen.getByLabelText("TikTok min seconds"), { target: { value: "" } });
-    expect(screen.getByLabelText("TikTok min seconds")).toHaveValue(null);
+    expect(await screen.findByRole("heading", { name: "All Episode Stats" })).toBeInTheDocument();
+    expect(screen.getByText("0 episodes")).toBeInTheDocument();
+    expect(within(screen.getByLabelText("Dashboard totals")).getByText("Total outputs")).toBeInTheDocument();
+    expect(within(screen.getByLabelText("Platform output totals")).getByText("TikTok")).toBeInTheDocument();
   });
 
   it("shows analysis SSE progress only after Run Analysis is clicked", async () => {
@@ -82,6 +74,7 @@ describe("App", () => {
     render(<App />);
 
     expect(screen.queryByText("Running section specialists")).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Analyzable Episode" }));
     fireEvent.click(await screen.findByLabelText("TikTok enabled"));
     fireEvent.click(await screen.findByRole("button", { name: "Run Analysis" }));
 
@@ -104,6 +97,90 @@ describe("App", () => {
 
     expect(await screen.findByText("Running section specialists")).toBeInTheDocument();
     expect(screen.getByText("55%")).toBeInTheDocument();
+  });
+
+  it("refreshes episode content after transcription completion unlocks analysis", async () => {
+    storeTestSession();
+    vi.stubGlobal("EventSource", MockEventSource);
+
+    let transcriptionCompleted = false;
+    let episodeRequests = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/auth/me")) {
+        return jsonResponse(testSession.user);
+      }
+      if (url.includes("/ai/providers")) {
+        return jsonResponse(testAiProviderStatus);
+      }
+      if (url.includes("/episodes/episode-1/assets") && init?.method === "POST") {
+        return jsonResponse({ id: "asset-1", status: "uploaded" });
+      }
+      if (url.includes("/clips")) {
+        return jsonResponse([]);
+      }
+      if (url.includes("/episodes")) {
+        episodeRequests += 1;
+        return jsonResponse([
+          {
+            id: "episode-1",
+            title: "Needs transcription",
+            status: "draft",
+            context: null,
+            clip_count: 0,
+            asset_count: transcriptionCompleted ? 1 : 0,
+            media_asset_count: transcriptionCompleted ? 1 : 0,
+            transcript_segment_count: 0,
+            whisperx_segment_count: transcriptionCompleted ? 27 : 0
+          }
+        ]);
+      }
+      return jsonResponse({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { container } = render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Needs transcription" }));
+    fireEvent.click(screen.getByLabelText("TikTok enabled"));
+
+    expect(await screen.findByText(/Upload audio, video, or a transcript to continue/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run Analysis" })).toBeDisabled();
+
+    const audioInput = container.querySelector('input[accept="audio/*"]');
+    expect(audioInput).toBeInstanceOf(HTMLInputElement);
+    const audioForm = audioInput?.closest("form");
+    expect(audioForm).not.toBeNull();
+
+    fireEvent.change(audioInput as HTMLInputElement, {
+      target: {
+        files: [new File(["test audio"], "episode.m4a", { type: "audio/mp4" })]
+      }
+    });
+    fireEvent.click(within(audioForm as HTMLFormElement).getByRole("button", { name: /Upload & Transcribe/ }));
+
+    await waitFor(() => expect(MockEventSource.instances).toHaveLength(1));
+    await waitFor(() => expect(episodeRequests).toBeGreaterThanOrEqual(2));
+
+    transcriptionCompleted = true;
+    act(() => {
+      MockEventSource.instances[0].emitAnalysis({
+        id: 3,
+        episode_id: "episode-1",
+        event_type: "transcription.completed",
+        message: "Transcription saved - 27 segments, 354 words",
+        level: "success",
+        progress: 100,
+        data: {},
+        created_at: new Date(Date.now() + 1000).toISOString()
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Upload audio, video, or a transcript to continue/)).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Run Analysis" })).toBeEnabled();
+    });
+    expect(MockEventSource.instances[0].close).toHaveBeenCalled();
   });
 });
 

@@ -178,6 +178,7 @@ class ClipRead(BaseModel):
     start_seconds: float
     end_seconds: float
     duration_seconds: float
+    segments: list[dict] | None = None
     excerpt: str
     reasoning: str
     metadata: list[MetadataRead]
@@ -208,6 +209,7 @@ class EpisodeRead(BaseModel):
     asset_count: int = 0
     media_asset_count: int = 0
     transcript_segment_count: int = 0
+    whisperx_segment_count: int = 0
     whisperx_duration_seconds: float | None = None
 
 

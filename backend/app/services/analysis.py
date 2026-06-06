@@ -56,10 +56,13 @@ class DraftClip:
     excerpt: str
     reasoning: str
     target_platform: str
+    segments: list[dict] | None = field(default=None)
     metadata_by_platform: dict[str, PlatformMetadataDraft] = field(default_factory=dict)
 
     @property
     def duration_seconds(self) -> float:
+        if self.segments and len(self.segments) >= 2:
+            return round(sum(s["end"] - s["start"] for s in self.segments), 3)
         return round(self.end_seconds - self.start_seconds, 3)
 
 
@@ -205,6 +208,7 @@ async def analyze_episode(
                 status="recommended",
                 start_seconds=draft.start_seconds,
                 end_seconds=draft.end_seconds,
+                segments=draft.segments,
                 excerpt=draft.excerpt,
                 reasoning=draft.reasoning,
             )
@@ -502,10 +506,33 @@ async def _get_supporting_documents(session: AsyncSession, episode_id: str) -> l
     return documents
 
 
-def _is_duplicate_window(drafts: list[DraftClip], start: float, end: float) -> bool:
+def _intervals_overlap(
+    intervals_a: list[dict],
+    intervals_b: list[dict],
+) -> float:
+    total = 0.0
+    for a in intervals_a:
+        for b in intervals_b:
+            total += max(0.0, min(a["end"], b["end"]) - max(a["start"], b["start"]))
+    return total
+
+
+def _is_duplicate_window(
+    drafts: list[DraftClip],
+    start: float,
+    end: float,
+    segments: list[dict] | None = None,
+) -> bool:
+    candidate_intervals = segments if (segments and len(segments) >= 2) else [{"start": start, "end": end}]
+    candidate_total = sum(iv["end"] - iv["start"] for iv in candidate_intervals)
     for draft in drafts:
-        overlap = max(0, min(end, draft.end_seconds) - max(start, draft.start_seconds))
-        if overlap / max(1, min(end - start, draft.duration_seconds)) > 0.55:
+        existing_intervals = (
+            draft.segments if (draft.segments and len(draft.segments) >= 2)
+            else [{"start": draft.start_seconds, "end": draft.end_seconds}]
+        )
+        existing_total = sum(iv["end"] - iv["start"] for iv in existing_intervals)
+        overlap = _intervals_overlap(candidate_intervals, existing_intervals)
+        if overlap / max(1.0, min(candidate_total, existing_total)) > 0.55:
             return True
     return False
 
@@ -569,6 +596,8 @@ async def _apply_media_refinement(episode_id: str, source_path_str: str) -> None
             clips = list(clip_result.scalars())
             refined_count = 0
             for clip in clips:
+                if clip.segments and len(clip.segments) > 1:
+                    continue
                 timing = refine_clip_timing(clip.start_seconds, clip.end_seconds, silences)
                 if timing.start != clip.start_seconds or timing.end != clip.end_seconds:
                     clip.start_seconds = timing.start

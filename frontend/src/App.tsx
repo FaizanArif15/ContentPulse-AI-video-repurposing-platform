@@ -97,6 +97,7 @@ export default function App() {
   const [busy, setBusy] = useState("");
   const [analysisEvent, setAnalysisEvent] = useState<AnalysisEvent | null>(null);
   const [transcriptionEvent, setTranscriptionEvent] = useState<AnalysisEvent | null>(null);
+  const [transcriptionAssetType, setTranscriptionAssetType] = useState<"audio" | "video" | null>(null);
   const analysisEventSourceRef = useRef<EventSource | null>(null);
   const analysisEventStartedAtRef = useRef("");
   const transcriptionEventSourceRef = useRef<EventSource | null>(null);
@@ -247,10 +248,17 @@ export default function App() {
       items: clips.filter((clip) => clip.target_platform === section.targetPlatform)
     }))
     .filter((section) => section.items.length > 0);
-  const transcriptReady = Boolean(selectedEpisode?.transcript_segment_count);
+  const hasAnyContent = Boolean(
+    selectedEpisode?.transcript_segment_count ||
+    selectedEpisode?.whisperx_segment_count
+  );
   const hasMediaAsset = Boolean(selectedEpisode?.media_asset_count);
+  const isTranscribing = Boolean(
+    transcriptionEvent?.episode_id === selectedEpisodeId &&
+    !isTerminalAnalysisEvent(transcriptionEvent)
+  );
   const hasSelectedOutputSection = Object.values(analysis.sections).some((section) => section.enabled);
-  const canAnalyze = Boolean(selectedEpisodeId && transcriptReady && hasSelectedOutputSection && !busy);
+  const canAnalyze = Boolean(selectedEpisodeId && hasAnyContent && hasSelectedOutputSection && !busy && !isTranscribing);
   const canUploadTranscript = Boolean(selectedEpisodeId && !busy && (transcriptFile || transcriptText.trim()));
   const canUploadDocuments = Boolean(selectedEpisodeId && !busy && documentFiles.length);
   const visibleAnalysisEvent = analysisEvent?.episode_id === selectedEpisodeId ? analysisEvent : null;
@@ -463,9 +471,10 @@ export default function App() {
     transcriptionEventSourceRef.current = null;
   }
 
-  function startTranscriptionEventStream(episodeId: string) {
+  function startTranscriptionEventStream(episodeId: string, assetType: "audio" | "video" = "audio") {
     const startedAt = new Date().toISOString();
     transcriptionEventStartedAtRef.current = startedAt;
+    setTranscriptionAssetType(assetType);
     closeTranscriptionEventStream();
     setTranscriptionEvent({
       id: Date.now(),
@@ -496,6 +505,7 @@ export default function App() {
           if (transcriptionEventSourceRef.current === source) {
             transcriptionEventSourceRef.current = null;
           }
+          loadEpisodes();
         }
       } catch {
         // ignore malformed payloads
@@ -841,17 +851,16 @@ export default function App() {
     run(assetType === "audio" ? "Audio" : "Video", () => api.uploadAsset(episodeId, form), async () => {
       if (assetType === "audio") {
         setAudioAssetFile(null);
-        // Start SSE stream to track WhisperX transcription progress
-        startTranscriptionEventStream(episodeId);
       } else {
         setVideoAssetFile(null);
       }
+      startTranscriptionEventStream(episodeId, assetType);
       await loadEpisodes();
     });
   }
 
   async function analyzeEpisode() {
-    if (!selectedEpisodeId || !transcriptReady || !hasSelectedOutputSection) return;
+    if (!selectedEpisodeId || !hasAnyContent || !hasSelectedOutputSection) return;
     const episodeId = selectedEpisodeId;
     setOutputReviewEpisodeIds((current) => new Set(current).add(episodeId));
     startAnalysisEventStream(episodeId);
@@ -1247,11 +1256,14 @@ export default function App() {
             setAnalysis={setAnalysis}
             busy={busy}
             canAnalyze={canAnalyze}
+            hasAnyContent={hasAnyContent}
+            isTranscribing={isTranscribing}
             canUploadTranscript={canUploadTranscript}
             canUploadDocuments={canUploadDocuments}
             hasMediaAsset={hasMediaAsset}
             visibleAnalysisEvent={visibleAnalysisEvent}
             transcriptionEvent={transcriptionEvent}
+            transcriptionAssetType={transcriptionAssetType}
 
             keywordSuggestions={keywordSuggestions}
             keywordError={keywordError}

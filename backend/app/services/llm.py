@@ -552,6 +552,8 @@ def section_system_prompt(
         "Use supporting documents only as background context, never as the source for clip "
         "timestamps. "
         f"{timestamp_rule}"
+        "You may stitch non-contiguous moments into one clip using the segments array — "
+        "cut filler or dead air between two strong sentence-complete moments when it improves the clip. "
         "Return valid JSON only."
     )
 
@@ -605,6 +607,14 @@ def section_user_prompt(
         f"- Each clip MUST be between {duration_min_seconds} and {duration_max_seconds} seconds "
         f"long. Clips shorter than {duration_min_seconds}s or longer than {duration_max_seconds}s "
         f"will be rejected. Expand the window to include more context if needed.\n"
+        "- MULTI-SEGMENT: Actively look for clips that can be improved by cutting out filler, "
+        "tangents, or dead air between two strong moments. When you find such a clip, populate "
+        "the 'segments' array with {\"start_seconds\": N, \"end_seconds\": N} objects — one per part. "
+        "Each segment MUST start and end at a complete sentence boundary, never mid-sentence. "
+        f"The SUM of all segment durations must fall within {duration_min_seconds}–"
+        f"{duration_max_seconds}s. Set top-level start_seconds/end_seconds to the overall span "
+        "(min start, max end of all segments). "
+        "For a clip with no cuts needed, set 'segments' to null.\n"
         "- Include platform_metadata only for section.target_platform.\n"
         "- Avoid unsupported claims and do not invent transcript facts.\n"
         f"{rejection_block}"
@@ -745,6 +755,23 @@ def section_response_text_format(
             "properties": {
                 "start_seconds": {"type": "number"},
                 "end_seconds": {"type": "number"},
+                "segments": {
+                    "anyOf": [
+                        {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "start_seconds": {"type": "number"},
+                                    "end_seconds": {"type": "number"},
+                                },
+                                "required": ["start_seconds", "end_seconds"],
+                                "additionalProperties": False,
+                            },
+                        },
+                        {"type": "null"},
+                    ]
+                },
                 "excerpt": {"type": "string"},
                 "reasoning": {"type": "string"},
                 "platform_metadata": {
@@ -771,6 +798,7 @@ def section_response_text_format(
             "required": [
                 "start_seconds",
                 "end_seconds",
+                "segments",
                 "excerpt",
                 "reasoning",
                 "platform_metadata",

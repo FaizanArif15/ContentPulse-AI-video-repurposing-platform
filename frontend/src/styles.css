@@ -1805,6 +1805,26 @@ label {
   width: 100%;
 }
 
+/* Card warning state when transcript is too short for section minimum */
+.platform-card.card-too-long {
+  border-color: #fca5a5;
+  box-shadow: 0 0 0 1px #fca5a5;
+}
+
+.card-duration-warn {
+  align-items: center;
+  background: #fff1f2;
+  border: 1px solid #fecdd3;
+  border-radius: 4px;
+  color: #dc2626;
+  display: inline-flex;
+  font-size: 10px;
+  font-weight: 700;
+  gap: 3px;
+  padding: 1px 5px;
+  white-space: nowrap;
+}
+
 /* Color dot beside platform name */
 .platform-card-dot {
   background: var(--platform-color, var(--accent));
@@ -2561,13 +2581,31 @@ label {
 .clip-row-meta {
   align-items: center;
   display: flex;
-  gap: 7px;
+  gap: 4px;
   flex-wrap: wrap;
+  row-gap: 3px;
 }
 
 .clip-row-meta small {
   color: var(--muted);
   font-size: 11px;
+}
+
+.clip-time-chip {
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  border-radius: 4px;
+  color: var(--accent) !important;
+  font-size: 10px !important;
+  font-weight: 600;
+  padding: 1px 5px;
+  white-space: nowrap;
+}
+
+.clip-time-duration {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 .output-number {
@@ -2832,7 +2870,9 @@ label {
 .clip-row-meta {
   align-items: center;
   display: flex;
-  gap: 6px;
+  gap: 4px;
+  flex-wrap: wrap;
+  row-gap: 3px;
 }
 
 .clip-row-meta small {

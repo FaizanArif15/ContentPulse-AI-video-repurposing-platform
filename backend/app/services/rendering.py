@@ -221,6 +221,62 @@ def _imageio_ffmpeg_executable() -> str | None:
     return executable if executable and Path(executable).exists() else None
 
 
+def _command_for_segments(
+    render_type: str,
+    source: Path,
+    output: Path,
+    segments: list[dict],
+    ffmpeg: str,
+) -> list[str]:
+    """Build an FFmpeg concat-filter command to stitch non-contiguous segments."""
+    n = len(segments)
+    filter_parts: list[str] = []
+    for i, seg in enumerate(segments):
+        start = seg["start"]
+        dur = seg["end"] - seg["start"]
+        if render_type == "video":
+            filter_parts.append(
+                f"[0:v]trim=start={start:.3f}:duration={dur:.3f},setpts=PTS-STARTPTS[v{i}]"
+            )
+            filter_parts.append(
+                f"[0:a]atrim=start={start:.3f}:duration={dur:.3f},asetpts=PTS-STARTPTS[a{i}]"
+            )
+        else:
+            filter_parts.append(
+                f"[0:a]atrim=start={start:.3f}:duration={dur:.3f},asetpts=PTS-STARTPTS[a{i}]"
+            )
+
+    if render_type == "video":
+        v_inputs = "".join(f"[v{i}]" for i in range(n))
+        a_inputs = "".join(f"[a{i}]" for i in range(n))
+        filter_complex = (
+            ";".join(filter_parts)
+            + f";{v_inputs}concat=n={n}:v=1:a=0[vout]"
+            + f";{a_inputs}concat=n={n}:v=0:a=1[aout]"
+        )
+        return [
+            ffmpeg, "-y", "-i", str(source),
+            "-filter_complex", filter_complex,
+            "-map", "[vout]", "-map", "[aout]",
+            "-c:v", "libx264", "-c:a", "aac", "-movflags", "+faststart",
+            str(output),
+        ]
+    if render_type == "audio":
+        a_inputs = "".join(f"[a{i}]" for i in range(n))
+        filter_complex = (
+            ";".join(filter_parts)
+            + f";{a_inputs}concat=n={n}:v=0:a=1[aout]"
+        )
+        return [
+            ffmpeg, "-y", "-i", str(source),
+            "-filter_complex", filter_complex,
+            "-map", "[aout]",
+            "-vn", "-c:a", "aac",
+            str(output),
+        ]
+    raise ValueError(f"Unsupported render type: {render_type}")
+
+
 def _command_for(
     render_type: str,
     source: Path,
@@ -228,6 +284,8 @@ def _command_for(
     clip: ClipCandidate,
     ffmpeg: str,
 ) -> list[str]:
+    if clip.segments and len(clip.segments) > 1:
+        return _command_for_segments(render_type, source, output, clip.segments, ffmpeg)
     start = f"{clip.start_seconds:.3f}"
     duration = f"{clip.duration_seconds:.3f}"
     if render_type == "video":
@@ -276,3 +334,17 @@ def _run(command: list[str]) -> None:
         logger.warning("Render command failed returncode={} stderr={}", completed.returncode, completed.stderr)
         raise RuntimeError(completed.stderr.strip() or "ffmpeg failed")
     logger.debug("Render command completed returncode={}", completed.returncode)
+
+
+def extract_audio_from_video(video_path: Path, output_path: Path) -> None:
+    """Extract the audio stream from a video file and write it as AAC to output_path."""
+    ffmpeg = _ffmpeg_executable()
+    if ffmpeg is None:
+        raise RenderPreconditionError(
+            "FFmpeg is not installed or not available in PATH. Cannot extract audio from video."
+        )
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    command = [ffmpeg, "-y", "-i", str(video_path), "-vn", "-c:a", "aac", str(output_path)]
+    logger.info("Extracting audio from video video_path={} output_path={}", video_path, output_path)
+    _run(command)
+    logger.info("Audio extraction completed output_path={}", output_path)

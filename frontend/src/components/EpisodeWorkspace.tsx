@@ -77,11 +77,14 @@ type EpisodeWorkspaceProps = {
   setAnalysis: Dispatch<SetStateAction<AnalysisPayload>>;
   busy: string;
   canAnalyze: boolean;
+  hasAnyContent: boolean;
+  isTranscribing: boolean;
   canUploadTranscript: boolean;
   canUploadDocuments: boolean;
   hasMediaAsset: boolean;
   visibleAnalysisEvent: AnalysisEvent | null;
   transcriptionEvent: AnalysisEvent | null;
+  transcriptionAssetType: "audio" | "video" | null;
   keywordSuggestions: KeywordSuggestionResponse | null;
   keywordError: string;
   openEpisodeDetails: () => void;
@@ -165,11 +168,14 @@ export function EpisodeWorkspace({
   setAnalysis,
   busy,
   canAnalyze,
+  hasAnyContent,
+  isTranscribing,
   canUploadTranscript,
   canUploadDocuments,
   hasMediaAsset,
   visibleAnalysisEvent,
   transcriptionEvent,
+  transcriptionAssetType,
   keywordSuggestions,
   keywordError,
   openEpisodeDetails,
@@ -389,16 +395,23 @@ export function EpisodeWorkspace({
                 const sec = analysis.sections[section.key];
                 const color = platformColors[section.key] ?? "var(--accent)";
                 const gradient = platformGradients[section.key] ?? "var(--accent)";
+                const minSec = sec.duration_min_seconds ?? section.defaultMinSeconds;
+                const cardWarn = whisperxDuration !== null && sec.enabled && whisperxDuration < minSec;
                 return (
                   <div
                     key={section.key}
-                    className={`platform-card ${sec.enabled ? "enabled" : "disabled"}`}
+                    className={`platform-card ${sec.enabled ? "enabled" : "disabled"}${cardWarn ? " card-too-long" : ""}`}
                     style={{ "--platform-color": color, "--platform-gradient": gradient } as React.CSSProperties}
                   >
                     <div className="platform-card-bar" style={{ background: gradient }} />
                     <div className="platform-card-top">
                       <div className="platform-card-top-row">
                         <span className="platform-card-dot" />
+                        {cardWarn && (
+                          <span className="card-duration-warn" title={`Audio is only ${Math.round(whisperxDuration!)}s — shorter than ${minSec}s minimum`}>
+                            <AlertTriangle size={11} /> too short
+                          </span>
+                        )}
                         <label className="platform-toggle" style={{ marginLeft: "auto" }} onClick={(e) => e.stopPropagation()}>
                           <input
                             type="checkbox"
@@ -551,7 +564,15 @@ export function EpisodeWorkspace({
                       <span className="clip-row-body">
                         <strong>{clip.metadata[0]?.title || clipLabel(clip)}</strong>
                         <span className="clip-row-meta">
-                          <small>{formatTime(clip.start_seconds)}–{formatTime(clip.end_seconds)} · {Math.round(clip.duration_seconds)}s</small>
+                          {clip.segments && clip.segments.length > 1
+                            ? <>
+                                {clip.segments.map((s, i) => (
+                                  <small key={i} className="clip-time-chip">{formatTime(s.start)}–{formatTime(s.end)}</small>
+                                ))}
+                                <small className="clip-time-duration">· {Math.round(clip.duration_seconds)}s</small>
+                              </>
+                            : <small>{formatTime(clip.start_seconds)}–{formatTime(clip.end_seconds)} · {Math.round(clip.duration_seconds)}s</small>
+                          }
                           <StatusPill status={clip.status} />
                         </span>
                       </span>
@@ -582,7 +603,12 @@ export function EpisodeWorkspace({
                         {selectedClip.status}
                       </span>
                       <h2>{clipLabel(selectedClip)}</h2>
-                      <p>{formatTime(selectedClip.start_seconds)}–{formatTime(selectedClip.end_seconds)}</p>
+                      <p>
+                        {selectedClip.segments && selectedClip.segments.length > 1
+                          ? `${selectedClip.segments.length} parts: ${selectedClip.segments.map(s => `${formatTime(s.start)}–${formatTime(s.end)}`).join("  +  ")}`
+                          : `${formatTime(selectedClip.start_seconds)}–${formatTime(selectedClip.end_seconds)}`
+                        }
+                      </p>
                     </div>
                     <div className="detail-actions-sticky">
                       <button
@@ -867,7 +893,7 @@ export function EpisodeWorkspace({
                   <Mic2 size={15} />
                   Upload &amp; Transcribe
                 </button>
-                {transcriptionEvent?.episode_id === selectedEpisodeId && (
+                {transcriptionEvent?.episode_id === selectedEpisodeId && transcriptionAssetType === "audio" && (
                   <div className={`upload-hint transcription-status transcription-status--${transcriptionEvent.level}`}>
                     {typeof transcriptionEvent.progress === "number" && (
                       <>
@@ -902,8 +928,28 @@ export function EpisodeWorkspace({
                 />
                 <button type="submit" disabled={!videoAssetFile || !selectedEpisodeId || Boolean(busy)}>
                   <FileVideo size={15} />
-                  Upload Video
+                  Upload &amp; Transcribe
                 </button>
+                {transcriptionEvent?.episode_id === selectedEpisodeId && transcriptionAssetType === "video" && (
+                  <div className={`upload-hint transcription-status transcription-status--${transcriptionEvent.level}`}>
+                    {typeof transcriptionEvent.progress === "number" && (
+                      <>
+                        <div className="transcription-progress-header">
+                          <span className="transcription-step-label">
+                            {transcriptionEvent.data?.step != null ? String(transcriptionEvent.data.step) : transcriptionEvent.message}
+                          </span>
+                          <span className="transcription-percent">{transcriptionEvent.progress}%</span>
+                        </div>
+                        <div className="transcription-progress-bar">
+                          <div className="transcription-progress-fill" style={{ width: `${transcriptionEvent.progress}%` }} />
+                        </div>
+                      </>
+                    )}
+                    {transcriptionEvent.event_type !== "transcription.step" && (
+                      <span className="transcription-status-message">{transcriptionEvent.message}</span>
+                    )}
+                  </div>
+                )}
               </form>
             </div>
           </div>
@@ -976,19 +1022,27 @@ export function EpisodeWorkspace({
               const sec = analysis.sections[section.key];
               const color = platformColors[section.key] ?? "var(--accent)";
               const gradient = platformGradients[section.key] ?? "var(--accent)";
+              const minSec = sec.duration_min_seconds ?? section.defaultMinSeconds;
+              const cardWarn = whisperxDuration !== null && sec.enabled && whisperxDuration < minSec;
               return (
                 <div
                   key={section.key}
-                  className={`platform-card ${sec.enabled ? "enabled" : "disabled"}`}
+                  className={`platform-card ${sec.enabled ? "enabled" : "disabled"}${cardWarn ? " card-too-long" : ""}`}
                   style={{ "--platform-color": color, "--platform-gradient": gradient } as React.CSSProperties}
                 >
                   <div className="platform-card-bar" style={{ background: gradient }} />
                   <div className="platform-card-top">
                     <div className="platform-card-top-row">
                       <span className="platform-card-dot" />
+                      {cardWarn && (
+                        <span className="card-duration-warn" title={`Audio is only ${Math.round(whisperxDuration!)}s — shorter than ${minSec}s minimum`}>
+                          <AlertTriangle size={11} /> too short
+                        </span>
+                      )}
                       <label className="platform-toggle" style={{ marginLeft: "auto" }}>
                         <input
                           type="checkbox"
+                          aria-label={`${section.label} enabled`}
                           checked={sec.enabled}
                           onChange={(e) => updateSectionEnabled(section.key, e.target.checked)}
                         />
@@ -1057,10 +1111,16 @@ export function EpisodeWorkspace({
 
           {/* Run Analysis right below cards */}
           <div className="setup-run-footer">
-            {!canAnalyze && (
+            {(!canAnalyze || isTranscribing) && (
               <div className="setup-run-hints">
                 {!selectedEpisodeId && <span>⚠ Select or create an episode</span>}
-                {selectedEpisodeId && !outputSections.some((s) => analysis.sections[s.key].enabled) && (
+                {selectedEpisodeId && isTranscribing && (
+                  <span>⏳ Transcription in progress — analysis will be available once WhisperX finishes</span>
+                )}
+                {selectedEpisodeId && !isTranscribing && !hasAnyContent && (
+                  <span>⚠ Upload audio, video, or a transcript to continue</span>
+                )}
+                {selectedEpisodeId && !isTranscribing && hasAnyContent && !outputSections.some((s) => analysis.sections[s.key].enabled) && (
                   <span>⚠ Enable at least one section</span>
                 )}
               </div>
@@ -1069,6 +1129,26 @@ export function EpisodeWorkspace({
               <WandSparkles size={16} />
               Run Analysis
             </button>
+            {shortWhisperxSections.length > 0 && (
+              <div className="section-skip-warnings">
+                {shortWhisperxSections.map((w) => {
+                  const duration = Math.round(whisperxDuration ?? 0);
+                  const msg = w.kind === "below_min"
+                    ? `WhisperX transcript is only ${duration}s — shorter than the ${w.minSeconds}s minimum. No clips can be generated. Re-run transcription on the full audio.`
+                    : `WhisperX transcript is only ${duration}s — shorter than the ${w.maxSeconds}s maximum. Clips will be capped at ${duration}s instead of up to ${w.maxSeconds}s.`;
+                  return (
+                    <div key={w.key} className={`section-skip-banner ${w.kind === "below_min" ? "error" : "warn"}`}>
+                      <AlertTriangle size={15} />
+                      <span>
+                        <strong>{w.label}</strong>
+                        {" — "}
+                        {msg}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <label className="setup-direction-label">
