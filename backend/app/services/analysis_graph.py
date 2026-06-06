@@ -32,6 +32,7 @@ from app.services.analysis import (
     _load_json_response,
     _supporting_document_payloads,
 )
+from app.services.analysis_events import publish_analysis_event
 from app.services.llm import (
     RESPONSES_FILE_INPUT_PROVIDERS,
     SECTION_PROMPT_VERSION,
@@ -103,6 +104,9 @@ class SectionGraphState(TypedDict, total=False):
     section_results: Annotated[list[SectionResult], operator.add]
     final_drafts: list[DraftClip]
     analysis_source: str
+    # SSE progress tracking
+    episode_id: str
+    enabled_sections: list[str]
 
 
 SECTION_SPECS: dict[str, SectionSpec] = {
@@ -157,6 +161,9 @@ async def run_section_analysis(
     transcript_source_asset: Asset | None,
     request: AnalysisRequest,
     supporting_documents: list[Asset],
+    *,
+    episode_id: str = "",
+    enabled_sections: list[str] | None = None,
 ) -> tuple[list[DraftClip], str]:
     graph = _build_section_graph()
     settings = get_settings()
@@ -170,6 +177,8 @@ async def run_section_analysis(
             "request": request,
             "supporting_documents": supporting_documents,
             "section_results": [],
+            "episode_id": episode_id,
+            "enabled_sections": enabled_sections or [],
         },
         {
             "max_concurrency": settings.llm_analysis_parallelism,
@@ -228,13 +237,38 @@ def _fan_out_sections(state: SectionGraphState) -> list[Send]:
     return [Send("section_specialist", {**state, "section_job": job}) for job in state["section_jobs"]]
 
 
+def _section_progress(key: str, enabled_sections: list[str], phase: str) -> int:
+    """Map a section + phase to a progress percentage in the 20–80 band."""
+    total = max(1, len(enabled_sections))
+    idx = enabled_sections.index(key) if key in enabled_sections else 0
+    # Each section occupies an equal slice of the 20–78 band.
+    # 'start' fires at the beginning of that slice; 'done' fires at the end.
+    band_start, band_end = 20, 78
+    slice_size = (band_end - band_start) / total
+    if phase == "start":
+        return round(band_start + idx * slice_size)
+    return round(band_start + (idx + 1) * slice_size)
+
+
 async def _section_specialist(state: SectionGraphState) -> dict[str, Any]:
     job = state["section_job"]
+    episode_id: str = state.get("episode_id", "")
+    enabled_sections: list[str] = state.get("enabled_sections", [])
     source = (
         "llm_file_inputs"
         if state["request"].ai_provider in RESPONSES_FILE_INPUT_PROVIDERS
         else "llm_transcript"
     )
+
+    if episode_id:
+        await publish_analysis_event(
+            episode_id,
+            "analysis.section_started",
+            f"Running {job.spec.label} specialist",
+            progress=_section_progress(job.spec.key, enabled_sections, "start"),
+            data={"section": job.spec.key, "section_label": job.spec.label},
+        )
+
     try:
         drafts = await _call_section_llm(state, job)
     except Exception as exc:
@@ -244,6 +278,15 @@ async def _section_specialist(state: SectionGraphState) -> dict[str, Any]:
             job.spec.key,
             exc,
         )
+        if episode_id:
+            await publish_analysis_event(
+                episode_id,
+                "analysis.section_failed",
+                f"{job.spec.label} failed: {exc}",
+                level="warning",
+                progress=_section_progress(job.spec.key, enabled_sections, "done"),
+                data={"section": job.spec.key, "section_label": job.spec.label},
+            )
         return {
             "section_results": [
                 SectionResult(key=job.spec.key, drafts=[], source=source, error=str(exc))
@@ -258,6 +301,15 @@ async def _section_specialist(state: SectionGraphState) -> dict[str, Any]:
             job.spec.key,
             len(segments),
         )
+        if episode_id:
+            await publish_analysis_event(
+                episode_id,
+                "analysis.section_done",
+                f"{job.spec.label} — no usable clips found",
+                level="warning",
+                progress=_section_progress(job.spec.key, enabled_sections, "done"),
+                data={"section": job.spec.key, "section_label": job.spec.label, "clip_count": 0},
+            )
         return {
             "section_results": [
                 SectionResult(
@@ -268,6 +320,15 @@ async def _section_specialist(state: SectionGraphState) -> dict[str, Any]:
                 )
             ]
         }
+
+    if episode_id:
+        await publish_analysis_event(
+            episode_id,
+            "analysis.section_done",
+            f"{job.spec.label} — {len(drafts)} clip{'s' if len(drafts) != 1 else ''} selected",
+            progress=_section_progress(job.spec.key, enabled_sections, "done"),
+            data={"section": job.spec.key, "section_label": job.spec.label, "clip_count": len(drafts)},
+        )
 
     return {
         "section_results": [

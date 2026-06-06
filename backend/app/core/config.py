@@ -53,6 +53,7 @@ class Settings(BaseSettings):
     whisperx_compute_type: str = "float32"
     whisperx_language: str = "en"
     whisperx_diarize: bool = False
+    whisperx_diarize_model: str = "pyannote/speaker-diarization-3.1"
     huggingface_token: str | None = None
     llm_analysis_parallelism: int = 4
     openai_responses_timeout_seconds: int = 180

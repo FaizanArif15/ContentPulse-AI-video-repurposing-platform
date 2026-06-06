@@ -467,19 +467,30 @@ async def upload_asset(
         bool(extracted_text),
     )
 
-    # Kick off WhisperX transcription in the background for audio uploads
+    # Kick off WhisperX transcription in the background for audio uploads,
+    # but only if no whisperx_segments already exist for this episode.
     if asset_type == "audio" and is_transcribable_upload(file.filename, file.content_type):
-        logger.info(
-            "Scheduling background WhisperX transcription episode_id={} path={}",
-            episode_id,
-            path,
+        existing_count = await session.scalar(
+            select(func.count()).select_from(WhisperxSegment).where(WhisperxSegment.episode_id == episode_id)
         )
-        background_tasks.add_task(
-            _transcribe_audio_background,
-            episode_id=episode_id,
-            path=path,
-            content_type=file.content_type,
-        )
+        if existing_count:
+            logger.info(
+                "Skipping WhisperX — episode already has {} whisperx segments episode_id={}",
+                existing_count,
+                episode_id,
+            )
+        else:
+            logger.info(
+                "Scheduling background WhisperX transcription episode_id={} path={}",
+                episode_id,
+                path,
+            )
+            background_tasks.add_task(
+                _transcribe_audio_background,
+                episode_id=episode_id,
+                path=path,
+                content_type=file.content_type,
+            )
 
     return _asset_read(asset)
 
@@ -498,8 +509,23 @@ async def _transcribe_audio_background(
         progress=5,
         data={"filename": path.name},
     )
+
+    loop = asyncio.get_event_loop()
+
+    def _progress_cb(step: str, pct: int) -> None:
+        asyncio.run_coroutine_threadsafe(
+            publish_transcription_event(
+                episode_id,
+                "transcription.step",
+                step,
+                progress=pct,
+                data={"step": step},
+            ),
+            loop,
+        )
+
     try:
-        parsed, parsed_words = await transcribe_audio_file(path, content_type)
+        parsed, parsed_words = await transcribe_audio_file(path, content_type, progress_cb=_progress_cb)
     except AudioTranscriptionUnavailable as exc:
         logger.warning("Background transcription unavailable episode_id={} reason={}", episode_id, exc)
         await publish_transcription_event(
@@ -536,6 +562,14 @@ async def _transcribe_audio_background(
         await session.execute(delete(TranscriptWord).where(TranscriptWord.episode_id == episode_id))
         await session.execute(delete(WhisperxSegment).where(WhisperxSegment.episode_id == episode_id))
 
+        speakers_found = [s.speaker for s in parsed if s.speaker]
+        logger.info(
+            "Saving WhisperX segments episode_id={} count={} with_speaker={} unique_speakers={}",
+            episode_id,
+            len(parsed),
+            len(speakers_found),
+            list(set(speakers_found)),
+        )
         segment_records: list[WhisperxSegment] = []
         for segment in parsed:
             record = WhisperxSegment(
@@ -543,7 +577,7 @@ async def _transcribe_audio_background(
                 start_seconds=segment.start_seconds,
                 end_seconds=segment.end_seconds,
                 text=segment.text,
-                speaker=getattr(segment, "speaker", None),
+                speaker=segment.speaker,
             )
             session.add(record)
             segment_records.append(record)
@@ -598,68 +632,14 @@ async def upload_transcript(
     if file is not None:
         file_suffix = Path(file.filename or "").suffix.lower()
         if is_transcribable_upload(file.filename, file.content_type):
-            path, _ = await save_upload(episode_id, file, "audio")
-            audio_asset = Asset(
-                episode_id=episode_id,
-                asset_type="audio",
-                filename=file.filename or path.name,
-                content_type=file.content_type,
-                path=str(path),
-            )
-            session.add(audio_asset)
-            try:
-                parsed, parsed_words = await transcribe_audio_file(path, file.content_type)
-            except AudioTranscriptionUnavailable as exc:
-                logger.info("Audio transcription skipped episode_id={} reason={}", episode_id, exc)
-                await session.commit()
-                return TranscriptUploadResult(
-                    segment_count=0,
-                    first_timestamp=None,
-                    last_timestamp=None,
-                )
-            except Exception as exc:
-                logger.warning("Audio transcription failed episode_id={} error={}", episode_id, exc)
-                await session.rollback()
-                raise HTTPException(status_code=400, detail="Audio transcription failed") from exc
-            if not parsed:
-                await session.rollback()
-                raise HTTPException(
-                    status_code=400,
-                    detail="Audio transcription produced no transcript text",
-                )
-            source_format = "audio"
-            logger.info(
-                "Audio transcript parsed episode_id={} filename={} segment_count={} word_count={}",
-                episode_id,
-                file.filename,
-                len(parsed),
-                len(parsed_words) if parsed_words else 0,
+            raise HTTPException(
+                status_code=400,
+                detail="Audio and video files are not accepted here. Upload audio via the Assets section to transcribe it.",
             )
         elif file_suffix in {".pdf", ".docx"}:
-            path, extracted_text = await save_upload(episode_id, file, "transcript_source")
-            if not extracted_text:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Transcript document did not contain extractable text",
-                )
-            session.add(
-                Asset(
-                    episode_id=episode_id,
-                    asset_type="transcript_source",
-                    filename=file.filename or path.name,
-                    content_type=file.content_type,
-                    path=str(path),
-                    extracted_text=extracted_text,
-                )
-            )
-            source_format = file_suffix.lstrip(".") or source_format
-            parsed = parse_transcript(extracted_text, source_format)
-            parsed_words = None
-            logger.info(
-                "Transcript document parsed episode_id={} filename={} segment_count={}",
-                episode_id,
-                file.filename,
-                len(parsed),
+            raise HTTPException(
+                status_code=400,
+                detail="PDF and DOCX files are not accepted here. Upload documents via the Documents section.",
             )
         else:
             raw = (await file.read()).decode("utf-8", errors="ignore")
@@ -731,7 +711,7 @@ async def upload_transcript(
             session.add(
                 TranscriptWord(
                     episode_id=episode_id,
-                    whisperx_segment_id=seg_id,
+                    whisperx_segment_id=None,  # FK points to whisperx_segments; this path writes transcript_segments
                     word=pw.word,
                     start_seconds=pw.start_seconds,
                     end_seconds=pw.end_seconds,

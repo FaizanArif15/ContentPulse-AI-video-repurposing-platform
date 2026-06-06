@@ -39,12 +39,16 @@ def is_transcribable_upload(filename: str | None, content_type: str | None) -> b
 
 
 async def transcribe_audio_file(
-    path: Path, content_type: str | None = None, settings: Settings | None = None  # noqa: ARG001
+    path: Path,
+    content_type: str | None = None,
+    settings: Settings | None = None,
+    progress_cb: "Callable[[str, int], None] | None" = None,
 ) -> tuple[list[ParsedSegment], list[ParsedWord] | None]:
+    from collections.abc import Callable  # noqa: F401 — type hint only
     settings = settings or get_settings()
     logger.info("Transcribing with WhisperX path={}", path)
     try:
-        segments, words = await transcribe_with_whisperx(path, settings)
+        segments, words = await transcribe_with_whisperx(path, settings, progress_cb)
         return segments, words
     except WhisperXUnavailable as exc:
         raise AudioTranscriptionUnavailable(str(exc)) from exc

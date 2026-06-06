@@ -288,6 +288,11 @@ async def call_openai_responses_with_files(
                 json=request_body,
             )
         if response.status_code >= 400:
+            logger.error(
+                "Responses API error status={} body={}",
+                response.status_code,
+                response.text[:2000],
+            )
             safe_update(
                 span,
                 metadata={

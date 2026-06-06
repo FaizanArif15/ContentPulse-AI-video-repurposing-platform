@@ -99,7 +99,7 @@ async def analyze_episode(
             episode_id,
             "analysis.started",
             "Preparing transcript and context",
-            progress=10,
+            progress=5,
             data={"provider": request.ai_provider},
         )
 
@@ -120,21 +120,11 @@ async def analyze_episode(
             )
 
         supporting_documents = await _get_supporting_documents(session, episode_id)
-        logger.debug(
-            "Analysis input loaded episode_id={} has_context={} whisperx_segments={} "
-            "transcript_segments={} has_transcript_file={} supporting_documents={}",
-            episode_id,
-            context is not None,
-            len(whisperx_segments),
-            len(transcript_segments),
-            has_transcript_file,
-            len(supporting_documents),
-        )
         await publish_analysis_event(
             episode_id,
             "analysis.inputs_loaded",
-            "Transcript and context loaded",
-            progress=20,
+            "Transcript and context loaded — running section specialists",
+            progress=15,
             data={
                 "whisperx_segment_count": len(whisperx_segments),
                 "transcript_segment_count": len(transcript_segments),
@@ -143,28 +133,10 @@ async def analyze_episode(
                 "supporting_document_count": len(supporting_documents),
             },
         )
-
-        await publish_analysis_event(
-            episode_id,
-            "analysis.section_inputs",
-            "Transcript and context ready for section specialists",
-            progress=35,
-            data={
-                "whisperx_segment_count": len(whisperx_segments),
-                "transcript_segment_count": len(transcript_segments),
-                "supporting_document_count": len(supporting_documents),
-            },
-        )
         try:
             from app.services.analysis_graph import run_section_analysis
 
-            await publish_analysis_event(
-                episode_id,
-                "analysis.section_specialists",
-                "Running section specialists",
-                progress=55,
-                data={"sections": [key for key, _ in request.enabled_sections()]},
-            )
+            enabled_sections = [key for key, _ in request.enabled_sections()]
             drafts, analysis_source = await run_section_analysis(
                 episode,
                 context,
@@ -173,6 +145,8 @@ async def analyze_episode(
                 transcript_source_asset,
                 request,
                 supporting_documents,
+                episode_id=episode_id,
+                enabled_sections=enabled_sections,
             )
         except Exception as exc:
             await session.rollback()
@@ -195,7 +169,7 @@ async def analyze_episode(
                 episode_id,
                 "analysis.title_generation",
                 "Generating episode title",
-                progress=75,
+                progress=82,
                 data={"provider": request.ai_provider},
             )
             original_title = episode.title
@@ -219,8 +193,8 @@ async def analyze_episode(
         await publish_analysis_event(
             episode_id,
             "analysis.saving",
-            "Saving recommended outputs",
-            progress=85,
+            f"Saving {len(drafts)} recommended outputs",
+            progress=88,
             data={"draft_count": len(drafts), "analysis_source": analysis_source},
         )
 

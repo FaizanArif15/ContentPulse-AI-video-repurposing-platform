@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from loguru import logger
 
@@ -22,8 +24,67 @@ class ParsedWord:
     end_seconds: float
 
 
-def _run_whisperx(path: Path, settings: Settings) -> tuple[list[ParsedSegment], list[ParsedWord]]:
+# ---------------------------------------------------------------------------
+# Model cache — each model keyed by its config so settings changes reload it
+# ---------------------------------------------------------------------------
+_cache_lock = threading.Lock()
+_transcription_model: dict[str, Any] = {}   # key: "<model>:<device>:<compute_type>:<language>"
+_align_models: dict[str, Any] = {}          # key: "<language>:<device>"
+_diarization_model: dict[str, Any] = {}     # key: "<model_name>:<device>"
+
+
+def _get_transcription_model(model_name: str, device: str, compute_type: str, language: str | None) -> Any:
+    import whisperx
+    key = f"{model_name}:{device}:{compute_type}:{language or 'auto'}"
+    with _cache_lock:
+        if key not in _transcription_model:
+            logger.info("WhisperX loading transcription model key={}", key)
+            _transcription_model[key] = whisperx.load_model(
+                model_name, device, compute_type=compute_type, language=language
+            )
+            logger.info("WhisperX transcription model loaded key={}", key)
+        return _transcription_model[key]
+
+
+def _get_align_model(language: str, device: str) -> tuple[Any, Any]:
+    import whisperx
+    key = f"{language}:{device}"
+    with _cache_lock:
+        if key not in _align_models:
+            logger.info("WhisperX loading alignment model key={}", key)
+            _align_models[key] = whisperx.load_align_model(language_code=language, device=device)
+            logger.info("WhisperX alignment model loaded key={}", key)
+        return _align_models[key]
+
+
+def _get_diarization_model(model_name: str, token: str, device: str) -> Any:
+    from whisperx.diarize import DiarizationPipeline
+    key = f"{model_name}:{device}"
+    with _cache_lock:
+        if key not in _diarization_model:
+            logger.info("WhisperX loading diarization model key={}", key)
+            _diarization_model[key] = DiarizationPipeline(
+                model_name=model_name,
+                token=token,
+                device=device,
+            )
+            logger.info("WhisperX diarization model loaded key={}", key)
+        return _diarization_model[key]
+
+
+def _run_whisperx(
+    path: Path,
+    settings: Settings,
+    progress_cb: "Callable[[str, int], None] | None" = None,
+) -> tuple[list[ParsedSegment], list[ParsedWord]]:
     """Blocking WhisperX transcription — call via asyncio.to_thread."""
+    from collections.abc import Callable  # noqa: F401 — type hint only
+
+    def _step(label: str, pct: int) -> None:
+        logger.info("WhisperX step={} progress={}", label, pct)
+        if progress_cb:
+            progress_cb(label, pct)
+
     try:
         import whisperx  # lazy import — heavy dependency
     except ImportError as exc:
@@ -46,15 +107,17 @@ def _run_whisperx(path: Path, settings: Settings) -> tuple[list[ParsedSegment], 
     )
 
     # Step 1: transcribe
-    model = whisperx.load_model(model_name, device, compute_type=compute_type, language=language)
+    _step("Loading transcription model", 10)
+    model = _get_transcription_model(model_name, device, compute_type, language)
+    _step("Transcribing audio", 20)
     audio = whisperx.load_audio(str(path))
     result = model.transcribe(audio, batch_size=16, language=language)
     detected_language = result.get("language", language or "en")
     logger.info("WhisperX transcription done segment_count={} language={}", len(result["segments"]), detected_language)
 
     # Step 2: word-level alignment
-    logger.info("WhisperX loading alignment model language={}", detected_language)
-    align_model, align_metadata = whisperx.load_align_model(language_code=detected_language, device=device)
+    _step("Aligning words", 45)
+    align_model, align_metadata = _get_align_model(detected_language, device)
     result = whisperx.align(result["segments"], align_model, align_metadata, audio, device)
     total_words_after_align = sum(len(s.get("words", [])) for s in result["segments"])
     logger.info(
@@ -65,16 +128,19 @@ def _run_whisperx(path: Path, settings: Settings) -> tuple[list[ParsedSegment], 
 
     # Step 3: optional speaker diarization
     if settings.whisperx_diarize and settings.huggingface_token:
-        logger.info("WhisperX diarizing with pyannote")
-        diarize_model = whisperx.DiarizationPipeline(
-            use_auth_token=settings.huggingface_token, device=device
+        from whisperx.diarize import assign_word_speakers
+        _step("Identifying speakers", 65)
+        logger.info("WhisperX diarizing with pyannote model={}", settings.whisperx_diarize_model)
+        diarize_model = _get_diarization_model(
+            settings.whisperx_diarize_model, settings.huggingface_token, device
         )
         diarize_segments = diarize_model(audio)
-        result = whisperx.assign_word_speakers(diarize_segments, result)
+        result = assign_word_speakers(diarize_segments, result)
         logger.info("WhisperX diarization done")
     elif settings.whisperx_diarize:
         logger.warning("WhisperX diarization requested but HUGGINGFACE_TOKEN not set; skipping")
 
+    _step("Building output", 78)
     return _build_output(result["segments"])
 
 
@@ -100,13 +166,13 @@ def _build_output(
             continue
 
         speaker = seg.get("speaker") or None
-        display_text = f"[{speaker}] {text}" if speaker else text
 
         segments.append(
             ParsedSegment(
                 start_seconds=max(0.0, start),
                 end_seconds=max(start + 0.1, end),
-                text=display_text,
+                text=text,
+                speaker=speaker,
             )
         )
 
@@ -174,9 +240,11 @@ def _build_output(
 async def transcribe_with_whisperx(
     path: Path,
     settings: Settings,
+    progress_cb: "Callable[[str, int], None] | None" = None,
 ) -> tuple[list[ParsedSegment], list[ParsedWord]]:
     """Async wrapper — runs blocking WhisperX work in a thread pool."""
-    segments, words = await asyncio.to_thread(_run_whisperx, path, settings)
+    from collections.abc import Callable  # noqa: F401 — type hint only
+    segments, words = await asyncio.to_thread(_run_whisperx, path, settings, progress_cb)
     logger.info(
         "WhisperX complete path={} segments={} words={}",
         path,

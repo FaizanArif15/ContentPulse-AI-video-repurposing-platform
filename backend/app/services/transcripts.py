@@ -25,6 +25,7 @@ class ParsedSegment:
     start_seconds: float
     end_seconds: float
     text: str
+    speaker: str | None = None
 
 
 def timestamp_to_seconds(raw: str) -> float:
