@@ -99,7 +99,17 @@ WHISPERX_MODEL=base          # tiny | base | small | medium | large-v2
 WHISPERX_DEVICE=cpu          # cpu | cuda
 WHISPERX_LANGUAGE=en
 WHISPERX_DIARIZE=false       # true requires HUGGINGFACE_TOKEN
+WHISPERX_DIARIZE_MODEL=pyannote/speaker-diarization-3.1
+HUGGINGFACE_TOKEN=           # required when WHISPERX_DIARIZE=true
 ```
+
+Speaker diarization assigns `SPEAKER_00`, `SPEAKER_01`, etc. labels stored in `whisperx_segments.speaker`. Before first use, accept the license for each gated model:
+
+- https://huggingface.co/pyannote/speaker-diarization-3.1
+- https://huggingface.co/pyannote/segmentation-3.0
+- https://huggingface.co/pyannote/speaker-diarization-community-1
+
+Generate a HuggingFace access token at https://huggingface.co/settings/tokens and set it as `HUGGINGFACE_TOKEN` in `.env`. All WhisperX models (transcription, alignment, diarization) are cached in memory after the first load.
 
 WhisperX is declared in `backend/pyproject.toml`; run `uv sync` after pulling dependency changes. When an audio asset is uploaded (`asset_type=audio`), WhisperX transcription starts automatically in the background. Progress and errors are streamed via `GET /episodes/{id}/analysis-events` using `transcription.*` SSE event types. WhisperX audio output is stored in `whisperx_segments`; pasted or uploaded text transcripts are stored in `transcript_segments`.
 

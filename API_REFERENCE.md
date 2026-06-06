@@ -618,7 +618,7 @@ Output:
 }
 ```
 
-`speaker` is normally `null` for text transcript sources. When a transcript source supplies speaker labels, the label may also be present in the segment text.
+`speaker` is `null` for text transcript sources. WhisperX diarization (when `WHISPERX_DIARIZE=true`) stores the assigned label (e.g. `SPEAKER_00`) in this field — it is not embedded in the segment text.
 
 Errors:
 

@@ -58,7 +58,7 @@ export const stubbedDashboardStats = [
 ];
 
 export const DOCUMENT_ACCEPT = ".pdf,.docx,.txt,.md,.csv,.vtt,.srt";
-export const TRANSCRIPT_ACCEPT = ".txt,.md,.vtt,.srt,.csv,.pdf,.docx";
+export const TRANSCRIPT_ACCEPT = ".txt,.md,.vtt,.srt,.csv";
 export const DEFAULT_SECTION_COUNT = 3;
 
 export const emptyContext: EpisodeContextForm = {

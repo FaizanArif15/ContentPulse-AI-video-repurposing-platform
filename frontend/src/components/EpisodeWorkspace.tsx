@@ -304,14 +304,24 @@ export function EpisodeWorkspace({
                 {transcriptionEvent?.episode_id === selectedEpisodeId && (
                   <div className={`upload-hint transcription-status transcription-status--${transcriptionEvent.level}`}>
                     {typeof transcriptionEvent.progress === "number" && (
-                      <div className="transcription-progress-bar">
-                        <div
-                          className="transcription-progress-fill"
-                          style={{ width: `${transcriptionEvent.progress}%` }}
-                        />
-                      </div>
+                      <>
+                        <div className="transcription-progress-header">
+                          <span className="transcription-step-label">
+                            {transcriptionEvent.data?.step != null ? String(transcriptionEvent.data.step) : transcriptionEvent.message}
+                          </span>
+                          <span className="transcription-percent">{transcriptionEvent.progress}%</span>
+                        </div>
+                        <div className="transcription-progress-bar">
+                          <div
+                            className="transcription-progress-fill"
+                            style={{ width: `${transcriptionEvent.progress}%` }}
+                          />
+                        </div>
+                      </>
                     )}
-                    <span>{transcriptionEvent.message}</span>
+                    {transcriptionEvent.event_type !== "transcription.step" && (
+                      <span className="transcription-status-message">{transcriptionEvent.message}</span>
+                    )}
                   </div>
                 )}
               </form>
@@ -478,7 +488,11 @@ export function EpisodeWorkspace({
             <div className={`analysis-progress ${visibleAnalysisEvent.level}`} aria-live="polite">
               <div className="analysis-progress-head">
                 <strong>{analysisEventProgress(visibleAnalysisEvent)}%</strong>
-                <span>{visibleAnalysisEvent.message}</span>
+                <span>
+                  {visibleAnalysisEvent.data?.section_label != null
+                    ? String(visibleAnalysisEvent.data.section_label)
+                    : visibleAnalysisEvent.message}
+                </span>
               </div>
               <div
                 className="analysis-progress-track"
@@ -486,6 +500,9 @@ export function EpisodeWorkspace({
               >
                 <span style={{ width: `${analysisEventProgress(visibleAnalysisEvent)}%` }} />
               </div>
+              {visibleAnalysisEvent.data?.section_label != null && (
+                <span className="analysis-progress-sub">{visibleAnalysisEvent.message}</span>
+              )}
             </div>
           )}
         </section>

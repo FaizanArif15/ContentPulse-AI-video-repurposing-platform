@@ -101,7 +101,7 @@ python scripts/seed_demo.py   # seeds a Dr. Seth demo episode
 - `analysis.py` — orchestrates the full analysis pipeline (calls `analysis_graph.py`)
 - `analysis_graph.py` — LangGraph workflow; one agent node per enabled platform section
 - `analysis_events.py` — Server-Sent Events stream for real-time analysis progress
-- `audio_transcription.py` / `whisperx_transcription.py` — WhisperX audio transcription and word alignment
+- `audio_transcription.py` / `whisperx_transcription.py` — WhisperX audio transcription, word alignment, and speaker diarization; models are cached in memory (transcription, alignment, diarization each cached separately by config key)
 - `media_analysis.py` — FFmpeg silence detection and clip boundary refinement
 - `llm.py` — LLM provider abstraction; provider is resolved from `.env` via `ai_clients.py` — never from the frontend request
 - `rendering.py` — FFmpeg subprocess calls for clip extraction
@@ -146,6 +146,8 @@ Copy `.env.example` to `.env`. Key variables:
 | `OPENAI_API_KEY` / `OPENAI_MODEL` | Required when `AI_PROVIDER=openai` or as auto-select fallback |
 | `AZURE_OPENAI_*` | Azure endpoint, key, deployment names |
 | `WHISPERX_*` | WhisperX model, device, compute type, language, and diarization settings |
+| `WHISPERX_DIARIZE_MODEL` | pyannote diarization model (default `pyannote/speaker-diarization-3.1`) |
+| `HUGGINGFACE_TOKEN` | Required when `WHISPERX_DIARIZE=true`; accept gated model licenses first |
 | `AUTH_USERNAME` / `AUTH_PASSWORD` | Bootstrap admin credentials |
 | `AUTH_SESSION_SECRET` | JWT signing key |
 | `LANGFUSE_*` | Observability — public/secret key + host |
@@ -164,4 +166,6 @@ Copy `.env.example` to `.env`. Key variables:
 
 - Backend uses `pytest-asyncio` with `asyncio_mode = auto` — all async tests work without decoration.
 - Test files live in `backend/tests/`; covers auth, LLM service, transcript parsing, rendering, observability, and analysis flows.
+- `tests/test_diarization.py` — 10 offline unit tests for speaker diarization: `_build_output()` speaker storage, `_run_whisperx()` diarization branching, and a regression test confirming `whisperx.diarize` submodule is used (not top-level attribute).
+- `tests/test_azure_json_file_support.py` — two live integration tests that verify Azure and PDF file acceptance for the Responses API. Skipped automatically if Azure is not configured.
 - Frontend test runner is Vitest with jsdom (`frontend/src/test/setup.ts`).

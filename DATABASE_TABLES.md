@@ -180,8 +180,8 @@ Key columns:
 | `episode_id` | `String(36)` | Foreign key to `episodes.id` (CASCADE DELETE). |
 | `start_seconds` | `Float` | Segment start time in seconds. |
 | `end_seconds` | `Float` | Segment end time in seconds. |
-| `text` | `Text` | Segment transcript text. When diarization assigns a speaker, the label may be prefixed in the text. |
-| `speaker` | `String(255)` | Optional speaker label reserved for WhisperX diarization output. |
+| `text` | `Text` | Segment transcript text. |
+| `speaker` | `String(255)` | Optional speaker label from WhisperX diarization (e.g. `SPEAKER_00`, `SPEAKER_01`). `null` when diarization is disabled or the segment has no assigned speaker. |
 | `created_at` | `DateTime(timezone=True)` | Created timestamp. |
 | `updated_at` | `DateTime(timezone=True)` | Updated timestamp. |
 
@@ -318,5 +318,5 @@ Relationship:
 - Files themselves are stored on disk under `STORAGE_ROOT`; the database stores paths and metadata.
 - Background audio transcription writes WhisperX sentence rows to `whisperx_segments`; pasted/uploaded text transcript sources write rows to `transcript_segments`.
 - `transcript_words` is populated from WhisperX alignment and links through `transcript_words.whisperx_segment_id` to `whisperx_segments.id`; text transcript uploads normally leave the table empty.
-- The `speaker` columns are optional. WhisperX diarization requires `WHISPERX_DIARIZE=true` and `HUGGINGFACE_TOKEN`; labels may also appear in segment text.
+- The `speaker` columns are optional. WhisperX diarization requires `WHISPERX_DIARIZE=true`, `WHISPERX_DIARIZE_MODEL`, and `HUGGINGFACE_TOKEN`. When enabled, speaker labels (e.g. `SPEAKER_00`) are stored in `whisperx_segments.speaker` — they are not embedded in the segment text. Three HuggingFace gated model licenses must be accepted before first use: [pyannote/speaker-diarization-3.1](https://huggingface.co/pyannote/speaker-diarization-3.1), [pyannote/segmentation-3.0](https://huggingface.co/pyannote/segmentation-3.0), [pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1). Generate a token at https://huggingface.co/settings/tokens.
 - Migration chain: `20260603_0017` adds `media_analysis_status` to `episodes`; `20260603_0018` adds `speaker` to `transcript_segments` and creates the initial `transcript_words` table; `20260604_0019` adds `whisperx_segments` and moves `transcript_words` from `segment_id` to `whisperx_segment_id`.

@@ -79,8 +79,19 @@ WHISPERX_DEVICE=cpu          # cpu | cuda
 WHISPERX_COMPUTE_TYPE=float32
 WHISPERX_LANGUAGE=en         # BCP-47 language code; defaults to en
 WHISPERX_DIARIZE=false       # true requires HUGGINGFACE_TOKEN
-HUGGINGFACE_TOKEN=hf_...     # required only when WHISPERX_DIARIZE=true
+WHISPERX_DIARIZE_MODEL=pyannote/speaker-diarization-3.1
+HUGGINGFACE_TOKEN=           # required when WHISPERX_DIARIZE=true
 ```
+
+Speaker diarization (`WHISPERX_DIARIZE=true`) assigns `SPEAKER_00`, `SPEAKER_01`, etc. labels to each `whisperx_segments` row. It requires a HuggingFace account and token. Before first use, accept the license for each of these three gated models:
+
+- https://huggingface.co/pyannote/speaker-diarization-3.1
+- https://huggingface.co/pyannote/segmentation-3.0
+- https://huggingface.co/pyannote/speaker-diarization-community-1
+
+Then generate a HuggingFace access token at https://huggingface.co/settings/tokens and set it as `HUGGINGFACE_TOKEN` in `.env`.
+
+WhisperX models (transcription, alignment, diarization) are loaded once per process and cached in memory. The first audio upload in a session triggers model download and load; later uploads reuse the cached models with no additional load time.
 
 If WhisperX is not installed or fails, a `transcription.error` event is sent over SSE with the reason. The audio asset is still saved so transcription can be retried after installing WhisperX.
 
