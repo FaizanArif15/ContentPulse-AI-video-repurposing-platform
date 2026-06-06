@@ -513,16 +513,6 @@ export function EpisodeWorkspace({
             <div className="panel-title">
               <Filter size={18} />
               <h2>Outputs</h2>
-              {selectedEpisode.media_analysis_status === "running" && (
-                <span className="media-analysis-badge running" title="Snapping clip boundaries to silence and scene edges">
-                  Refining boundaries…
-                </span>
-              )}
-              {selectedEpisode.media_analysis_status === "completed" && (
-                <span className="media-analysis-badge completed" title="Clip boundaries refined using silence and scene detection">
-                  Boundaries refined
-                </span>
-              )}
             </div>
             <div className="filters">
               <ThemedDropdown
@@ -596,8 +586,10 @@ export function EpisodeWorkspace({
                   <article key={`${selectedClip.id}-metadata-${index}`} className="metadata-card">
                     <strong>{sectionLabel(selectedClip.target_platform)}</strong>
                     <h3>{item.title}</h3>
-                    <p>{item.caption}</p>
-                    <small>{item.hashtags.join(" ")}</small>
+                    <p>{item.caption.replace(/(#\w+\s*)+$/, "").trim()}</p>
+                    {item.hashtags.length > 0 && (
+                      <small className="metadata-hashtags">{item.hashtags.join(" ")}</small>
+                    )}
                   </article>
                 ))}
               </div>

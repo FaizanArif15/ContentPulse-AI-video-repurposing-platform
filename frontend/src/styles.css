@@ -359,7 +359,7 @@ label {
 .episode-card small,
 .topbar p,
 .metadata-card p,
-.metadata-card small {
+.metadata-card small:not(.metadata-hashtags) {
   color: var(--muted);
 }
 
@@ -1886,6 +1886,11 @@ label {
 
 .metadata-card p {
   margin: 0;
+}
+
+.metadata-hashtags {
+  color: var(--accent);
+  font-size: 12px;
 }
 
 .keyword-panel {

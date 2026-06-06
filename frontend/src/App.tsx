@@ -690,16 +690,25 @@ export default function App() {
     value: number | null
   ) {
     setAnalysis((current) => {
-      const nextValue = value === null || !Number.isFinite(value) ? null : Math.min(1800, Math.max(1, value));
+      // Clearing min defaults to 1; clearing max is allowed (no upper bound)
+      let nextValue: number | null;
+      if (value === null || !Number.isFinite(value)) {
+        nextValue = field === "duration_min_seconds" ? 1 : null;
+      } else {
+        nextValue = Math.min(1800, Math.max(1, value));
+      }
       const nextSection = { ...current.sections[section], [field]: nextValue };
+      // Keep min <= max when both are set
       if (
         nextSection.duration_min_seconds !== null &&
         nextSection.duration_max_seconds !== null &&
         nextSection.duration_min_seconds > nextSection.duration_max_seconds
       ) {
         if (field === "duration_min_seconds") {
+          // min raised above max → push max up
           nextSection.duration_max_seconds = nextSection.duration_min_seconds;
         } else {
+          // max lowered below min → pull min down
           nextSection.duration_min_seconds = nextSection.duration_max_seconds;
         }
       }
