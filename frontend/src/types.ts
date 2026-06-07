@@ -4,6 +4,7 @@ export type Episode = {
   recording_date?: string | null;
   status: string;
   media_analysis_status: string;
+  transcription_status: string;
   context?: EpisodeContext | null;
   clip_count: number;
   asset_count: number;

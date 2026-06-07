@@ -228,6 +228,7 @@ class EpisodeRead(BaseModel):
     recording_date: str | None
     status: str
     media_analysis_status: str = "none"
+    transcription_status: str = "idle"
     context: EpisodeContextRead | None = None
     clip_count: int = 0
     asset_count: int = 0

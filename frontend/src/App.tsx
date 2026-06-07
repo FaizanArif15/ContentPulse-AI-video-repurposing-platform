@@ -226,6 +226,15 @@ export default function App() {
     () => episodes.find((episode) => episode.id === selectedEpisodeId),
     [episodes, selectedEpisodeId]
   );
+
+  // Reconnect transcription SSE when navigating to an episode with transcription in progress
+  useEffect(() => {
+    if (!selectedEpisode || selectedEpisode.transcription_status !== "processing") return;
+    if (transcriptionEventSourceRef.current) return;
+    const assetType = selectedEpisode.media_asset_count > 0 ? "video" : "audio";
+    startTranscriptionEventStream(selectedEpisode.id, assetType);
+  }, [selectedEpisode?.id, selectedEpisode?.transcription_status]);
+
   useEffect(() => {
     if (!selectedEpisode) {
       setEpisodeDetailsForm({ title: "", recording_date: "" });
@@ -524,14 +533,14 @@ export default function App() {
       id: Date.now(),
       episode_id: episodeId,
       event_type: "transcription.started",
-      message: "Transcription started — this may take a few minutes",
+      message: "Uploading — transcription will start automatically",
       level: "info",
       progress: 5,
       data: {},
       created_at: startedAt,
     });
 
-    const source = new EventSource(api.analysisEventsUrl(episodeId, startedAt));
+    const source = new EventSource(api.analysisEventsUrl(episodeId));
     transcriptionEventSourceRef.current = source;
     source.addEventListener("analysis", (event) => {
       try {
@@ -988,15 +997,16 @@ export default function App() {
     form.append("file", file);
     form.append("asset_type", assetType);
     setState("uploading");
+    startTranscriptionEventStream(episodeId, assetType);
     try {
       await api.uploadAsset(episodeId, form);
       if (assetType === "audio") setAudioAssetFile(null);
       else setVideoAssetFile(null);
       setState("done");
-      startTranscriptionEventStream(episodeId, assetType);
       await Promise.all([loadEpisodes(), loadAssets()]);
     } catch {
       setState("error");
+      closeTranscriptionEventStream();
     }
   }
 

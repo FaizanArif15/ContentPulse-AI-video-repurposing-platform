@@ -709,6 +709,17 @@ async def upload_asset(
                 path=path,
                 content_type=file.content_type,
             )
+            ep = await _get_owned_episode(session, episode_id, _current_owner_user_id(request))
+            if ep:
+                ep.transcription_status = "processing"
+                await session.commit()
+            await publish_transcription_event(
+                episode_id,
+                "transcription.scheduled",
+                "Processing queued — transcription will start shortly",
+                progress=1,
+                data={"filename": file.filename},
+            )
 
     # Video upload — extract audio and transcribe, unless audio/segments exist or transcription running.
     if asset_type == "video" and is_transcribable_upload(file.filename, file.content_type):
@@ -745,6 +756,17 @@ async def upload_asset(
                 episode_id=episode_id,
                 video_path=path,
                 video_filename=file.filename or path.name,
+            )
+            ep = await _get_owned_episode(session, episode_id, _current_owner_user_id(request))
+            if ep:
+                ep.transcription_status = "processing"
+                await session.commit()
+            await publish_transcription_event(
+                episode_id,
+                "transcription.scheduled",
+                "Processing queued — extracting audio from video…",
+                progress=1,
+                data={"filename": file.filename},
             )
 
     return _asset_read(asset)
@@ -784,6 +806,11 @@ async def _transcribe_audio_background(
     except AudioTranscriptionUnavailable as exc:
         _set_transcription_in_flight(episode_id, False)
         logger.warning("Background transcription unavailable episode_id={} reason={}", episode_id, exc)
+        async with AsyncSessionLocal() as _s:
+            ep = await _s.get(Episode, episode_id)
+            if ep:
+                ep.transcription_status = "error"
+                await _s.commit()
         await publish_transcription_event(
             episode_id, "transcription.error",
             f"Transcription unavailable: {exc}", level="error", progress=0,
@@ -792,6 +819,11 @@ async def _transcribe_audio_background(
     except Exception as exc:
         _set_transcription_in_flight(episode_id, False)
         logger.exception("Background transcription failed episode_id={} error={}", episode_id, exc)
+        async with AsyncSessionLocal() as _s:
+            ep = await _s.get(Episode, episode_id)
+            if ep:
+                ep.transcription_status = "error"
+                await _s.commit()
         await publish_transcription_event(
             episode_id, "transcription.error",
             f"Transcription failed: {exc}", level="error", progress=0,
@@ -801,6 +833,11 @@ async def _transcribe_audio_background(
     if not parsed:
         _set_transcription_in_flight(episode_id, False)
         logger.warning("Background transcription produced no segments episode_id={}", episode_id)
+        async with AsyncSessionLocal() as _s:
+            ep = await _s.get(Episode, episode_id)
+            if ep:
+                ep.transcription_status = "error"
+                await _s.commit()
         await publish_transcription_event(
             episode_id, "transcription.error",
             "Transcription produced no text", level="error", progress=0,
@@ -853,6 +890,9 @@ async def _transcribe_audio_background(
                         end_seconds=pw.end_seconds,
                     )
                 )
+        ep = await session.get(Episode, episode_id)
+        if ep:
+            ep.transcription_status = "completed"
         await session.commit()
 
     _set_transcription_in_flight(episode_id, False)
@@ -908,6 +948,12 @@ async def _extract_video_audio_background(
         logger.exception(
             "Audio extraction failed episode_id={} error={}", episode_id, exc
         )
+        _set_transcription_in_flight(episode_id, False)
+        async with AsyncSessionLocal() as _s:
+            ep = await _s.get(Episode, episode_id)
+            if ep:
+                ep.transcription_status = "error"
+                await _s.commit()
         await publish_transcription_event(
             episode_id,
             "transcription.error",

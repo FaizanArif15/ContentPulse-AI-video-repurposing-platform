@@ -62,6 +62,7 @@ class Episode(Base, TimestampMixin):
     recording_date: Mapped[str | None] = mapped_column(String(64), nullable=True)
     status: Mapped[str] = mapped_column(String(64), default="draft")
     media_analysis_status: Mapped[str] = mapped_column(String(64), default="none")
+    transcription_status: Mapped[str] = mapped_column(String(64), default="idle", server_default="idle")
 
     owner: Mapped[User | None] = relationship(back_populates="episodes")
     context: Mapped["EpisodeContext | None"] = relationship(
