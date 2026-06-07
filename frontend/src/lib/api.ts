@@ -6,9 +6,11 @@ import type {
   AuthSession,
   AuthUser,
   Clip,
+  DashboardStats,
   Episode,
   KeywordSuggestionResponse,
-  RenderedClip
+  RenderedClip,
+  ShowProfile
 } from "../types";
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? "/api";
@@ -125,6 +127,7 @@ export const api = {
     request<AuthSession>("/auth/me", { method: "PATCH", body: JSON.stringify(payload) }),
   logout: () => request<{ status: string }>("/auth/logout", { method: "POST" }),
   aiProviders: () => request<AiProviderStatus>("/ai/providers"),
+  stats: () => request<DashboardStats>("/stats"),
   episodes: () => request<Episode[]>("/episodes"),
   createEpisode: (payload: Partial<Episode>) =>
     request<Episode>("/episodes", { method: "POST", body: JSON.stringify(payload) }),
@@ -139,8 +142,12 @@ export const api = {
     }),
   saveContext: (episodeId: string, payload: Record<string, unknown>) =>
     request(`/episodes/${episodeId}/context`, { method: "PATCH", body: JSON.stringify(payload) }),
+  listAssets: (episodeId: string) =>
+    request<{ id: string; asset_type: string; filename: string; content_type: string | null; has_extracted_text: boolean }[]>(`/episodes/${episodeId}/assets`),
   uploadAsset: (episodeId: string, form: FormData) =>
     request(`/episodes/${episodeId}/assets`, { method: "POST", body: form }),
+  deleteAsset: (assetId: string) =>
+    request<void>(`/assets/${assetId}`, { method: "DELETE" }),
   uploadTranscript: (episodeId: string, form: FormData) =>
     request(`/episodes/${episodeId}/transcript`, { method: "POST", body: form }),
   analyze: (episodeId: string, payload: AnalysisPayload) =>
@@ -182,5 +189,8 @@ export const api = {
       ? `/episodes/${episodeId}/analysis-events?since=${encodeURIComponent(since)}`
       : `/episodes/${episodeId}/analysis-events`;
     return `${API_BASE}${withAuthQuery(path)}`;
-  }
+  },
+  getShowProfile: () => request<ShowProfile>("/show-profile"),
+  updateShowProfile: (payload: ShowProfile) =>
+    request<ShowProfile>("/show-profile", { method: "PATCH", body: JSON.stringify(payload) }),
 };

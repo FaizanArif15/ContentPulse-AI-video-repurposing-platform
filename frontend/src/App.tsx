@@ -8,6 +8,7 @@ import {
   PanelLeftOpen,
   Plus,
   KeyRound,
+  Radio,
   Save,
   Settings,
   ShieldCheck,
@@ -36,12 +37,15 @@ import type {
   AnalysisSectionKey,
   AuthSession,
   Clip,
+  DashboardStats,
   Episode,
   KeywordSuggestionResponse,
-  RenderedClip
+  RenderedClip,
+  ShowProfile
 } from "./types";
 
 const AUTH_STORAGE_KEY = "aurora-prism:auth-session";
+const SHOW_PROFILE_SEEN_KEY = "aurora-prism:show-profile-seen";
 const MIN_SIGNUP_PASSWORD_LENGTH = 8;
 const APP_PATH = "/app";
 const LOGIN_PATH = "/auth/login";
@@ -76,6 +80,10 @@ export default function App() {
   const [settingsBusy, setSettingsBusy] = useState(false);
   const [settingsMessage, setSettingsMessage] = useState("");
   const [settingsTone, setSettingsTone] = useState<"success" | "error">("success");
+  const [showProfile, setShowProfile] = useState<ShowProfile>({});
+  const [showProfileBusy, setShowProfileBusy] = useState(false);
+  const [showProfileMessage, setShowProfileMessage] = useState("");
+  const [showProfileTone, setShowProfileTone] = useState<"success" | "error">("success");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [episodeDeleteTarget, setEpisodeDeleteTarget] = useState<Episode | null>(null);
   const [episodeDetailsOpen, setEpisodeDetailsOpen] = useState(false);
@@ -90,12 +98,14 @@ export default function App() {
   const [loginError, setLoginError] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
   const [episodes, setEpisodes] = useState<Episode[]>([]);
+  const [dashboardStats, setDashboardStats] = useState<DashboardStats | null>(null);
   const [selectedEpisodeId, setSelectedEpisodeId] = useState("");
   const [outputReviewEpisodeIds, setOutputReviewEpisodeIds] = useState<Set<string>>(() => new Set());
   const [clips, setClips] = useState<Clip[]>([]);
   const [selectedClipId, setSelectedClipId] = useState("");
   const [busy, setBusy] = useState("");
   const [analysisEvent, setAnalysisEvent] = useState<AnalysisEvent | null>(null);
+  const [sectionEvents, setSectionEvents] = useState<Record<string, AnalysisEvent>>({});
   const [transcriptionEvent, setTranscriptionEvent] = useState<AnalysisEvent | null>(null);
   const [transcriptionAssetType, setTranscriptionAssetType] = useState<"audio" | "video" | null>(null);
   const analysisEventSourceRef = useRef<EventSource | null>(null);
@@ -109,6 +119,13 @@ export default function App() {
   const [videoAssetFile, setVideoAssetFile] = useState<File | null>(null);
   const [documentFiles, setDocumentFiles] = useState<File[]>([]);
   const [documentInputKey, setDocumentInputKey] = useState(0);
+  type UploadState = "idle" | "uploading" | "done" | "error";
+  type AssetInfo = { id: string; asset_type: string; filename: string };
+  const [existingAssets, setExistingAssets] = useState<AssetInfo[]>([]);
+  const [audioUploadState, setAudioUploadState] = useState<UploadState>("idle");
+  const [videoUploadState, setVideoUploadState] = useState<UploadState>("idle");
+  const [docsUploadState, setDocsUploadState] = useState<UploadState>("idle");
+  const [transcriptUploadState, setTranscriptUploadState] = useState<UploadState>("idle");
   const [renderTypes, setRenderTypes] = useState<string[]>([]);
   const [renderError, setRenderError] = useState("");
   const [keywordSuggestions, setKeywordSuggestions] = useState<KeywordSuggestionResponse | null>(null);
@@ -141,6 +158,8 @@ export default function App() {
         setAuthChecked(true);
         loadAiProviders();
         loadEpisodes();
+        loadStats();
+        loadShowProfile();
       })
       .catch((error) => {
         if (!active) return;
@@ -174,6 +193,7 @@ export default function App() {
   useEffect(() => {
     if (authSession && selectedEpisodeId) {
       loadClips();
+      loadAssets();
     }
   }, [authSession?.access_token, selectedEpisodeId, sectionFilter, statusFilter]);
 
@@ -188,6 +208,7 @@ export default function App() {
     closeAnalysisEventStream();
     closeTranscriptionEventStream();
     setAnalysisEvent(null);
+    setSectionEvents({});
     setTranscriptionEvent(null);
     setTranscriptText("");
     setTranscriptFile(null);
@@ -195,6 +216,10 @@ export default function App() {
     setVideoAssetFile(null);
     setDocumentFiles([]);
     setDocumentInputKey((key) => key + 1);
+    setAudioUploadState("idle");
+    setVideoUploadState("idle");
+    setDocsUploadState("idle");
+    setTranscriptUploadState("idle");
   }, [selectedEpisodeId]);
 
   const selectedEpisode = useMemo(
@@ -214,6 +239,7 @@ export default function App() {
     });
     setEpisodeTitleForm(selectedEpisode.title);
     setContextForm({
+      host_name: selectedEpisode.context?.host_name ?? "",
       guest_name: selectedEpisode.context?.guest_name ?? "",
       guest_role: selectedEpisode.context?.guest_role ?? "",
       guest_company: selectedEpisode.context?.guest_company ?? "",
@@ -563,6 +589,11 @@ export default function App() {
           return;
         }
         setAnalysisEvent(parsed);
+        // Track per-section events so each platform bar updates independently
+        const sectionKey = parsed.data?.section as string | undefined;
+        if (sectionKey) {
+          setSectionEvents((prev) => ({ ...prev, [sectionKey]: parsed }));
+        }
         if (isTerminalAnalysisEvent(parsed)) {
           source.close();
           if (analysisEventSourceRef.current === source) {
@@ -602,6 +633,53 @@ export default function App() {
     }
   }
 
+  async function loadStats() {
+    try {
+      const data = await api.stats();
+      setDashboardStats(data);
+    } catch (error) {
+      if (handleAuthFailure(error)) return;
+      console.error(error instanceof Error ? error.message : "Unable to load stats");
+    }
+  }
+
+  async function loadShowProfile() {
+    try {
+      const profile = await api.getShowProfile();
+      setShowProfile(profile);
+      if (!window.localStorage.getItem(SHOW_PROFILE_SEEN_KEY)) {
+        setSettingsOpen(true);
+      }
+    } catch (error) {
+      if (handleAuthFailure(error)) return;
+      console.error(error instanceof Error ? error.message : "Unable to load show profile");
+    }
+  }
+
+  function dismissSettings() {
+    window.localStorage.setItem(SHOW_PROFILE_SEEN_KEY, "1");
+    setSettingsOpen(false);
+  }
+
+  async function saveShowProfile(event: FormEvent) {
+    event.preventDefault();
+    setShowProfileBusy(true);
+    setShowProfileMessage("");
+    try {
+      const updated = await api.updateShowProfile(showProfile);
+      setShowProfile(updated);
+      window.localStorage.setItem(SHOW_PROFILE_SEEN_KEY, "1");
+      setShowProfileTone("success");
+      setShowProfileMessage("Show profile saved.");
+    } catch (error) {
+      if (handleAuthFailure(error)) return;
+      setShowProfileTone("error");
+      setShowProfileMessage(error instanceof Error ? error.message : "Unable to save show profile");
+    } finally {
+      setShowProfileBusy(false);
+    }
+  }
+
   async function loadAiProviders() {
     try {
       const status = await api.aiProviders();
@@ -636,6 +714,7 @@ export default function App() {
     setBusy("Delete episode");
     try {
       await api.deleteEpisode(episode.id);
+      void loadStats();
       setEpisodeDeleteTarget(null);
       setOutputReviewEpisodeIds((current) => {
         const next = new Set(current);
@@ -668,6 +747,35 @@ export default function App() {
     } catch (error) {
       if (handleAuthFailure(error)) return;
       console.error(error instanceof Error ? error.message : "Unable to load outputs");
+    }
+  }
+
+  async function loadAssets() {
+    if (!selectedEpisodeId) return;
+    try {
+      const data = await api.listAssets(selectedEpisodeId);
+      setExistingAssets(data);
+      // Reflect already-uploaded states
+      if (data.some((a) => a.asset_type === "audio")) setAudioUploadState("done");
+      if (data.some((a) => a.asset_type === "video")) setVideoUploadState("done");
+    } catch {
+      // non-fatal
+    }
+  }
+
+  async function deleteAssetById(assetId: string) {
+    try {
+      await api.deleteAsset(assetId);
+      setExistingAssets((current) => {
+        const remaining = current.filter((a) => a.id !== assetId);
+        if (!remaining.some((a) => a.asset_type === "audio")) setAudioUploadState("idle");
+        if (!remaining.some((a) => a.asset_type === "video")) setVideoUploadState("idle");
+        return remaining;
+      });
+      await loadEpisodes();
+    } catch (error) {
+      if (handleAuthFailure(error)) return;
+      console.error(error instanceof Error ? error.message : "Unable to delete asset");
     }
   }
 
@@ -826,55 +934,70 @@ export default function App() {
 
   function uploadTranscript(event: FormEvent) {
     event.preventDefault();
-    if (!selectedEpisodeId || (!transcriptFile && !transcriptText.trim())) return;
+    autoUploadTranscript(transcriptFile, transcriptText);
+  }
+
+  function autoUploadTranscript(file: File | null, text: string) {
+    if (!selectedEpisodeId || (!file && !text.trim())) return;
     const form = new FormData();
-    if (transcriptFile) form.append("file", transcriptFile);
-    if (transcriptText.trim()) form.append("content", transcriptText);
-    form.append("source_format", transcriptFile ? transcriptFile.name.split(".").pop() ?? "txt" : "txt");
+    if (file) form.append("file", file);
+    if (text.trim()) form.append("content", text);
+    form.append("source_format", file ? file.name.split(".").pop() ?? "txt" : "txt");
+    setTranscriptUploadState("uploading");
     run("Transcript", () => api.uploadTranscript(selectedEpisodeId, form), async () => {
       setTranscriptFile(null);
       setTranscriptText("");
-      await loadEpisodes();
+      setTranscriptUploadState("done");
+      await Promise.all([loadEpisodes(), loadAssets()]);
     });
   }
 
   function uploadDocuments(event: FormEvent) {
     event.preventDefault();
-    if (!selectedEpisodeId || !documentFiles.length) return;
+  }
+
+  async function autoUploadDocuments(files: File[]) {
+    if (!selectedEpisodeId || !files.length) return;
     const episodeId = selectedEpisodeId;
-    const files = documentFiles;
-    run(files.length === 1 ? "Document" : "Documents", async () => {
+    setDocsUploadState("uploading");
+    try {
       for (const file of files) {
         const form = new FormData();
         form.append("file", file);
         form.append("asset_type", "guest_document");
         await api.uploadAsset(episodeId, form);
       }
-      return files.length;
-    }, async () => {
+      setDocsUploadState("done");
+      await Promise.all([loadEpisodes(), loadAssets()]);
       setDocumentFiles([]);
       setDocumentInputKey((key) => key + 1);
-      await loadEpisodes();
-    });
+    } catch {
+      setDocsUploadState("error");
+    }
   }
 
   function uploadAsset(event: FormEvent, assetType: "audio" | "video") {
     event.preventDefault();
-    const file = assetType === "audio" ? audioAssetFile : videoAssetFile;
-    if (!selectedEpisodeId || !file) return;
+  }
+
+  async function autoUploadAsset(file: File, assetType: "audio" | "video") {
+    if (!selectedEpisodeId) return;
     const episodeId = selectedEpisodeId;
+    const setState = assetType === "audio" ? setAudioUploadState : setVideoUploadState;
     const form = new FormData();
     form.append("file", file);
     form.append("asset_type", assetType);
-    run(assetType === "audio" ? "Audio" : "Video", () => api.uploadAsset(episodeId, form), async () => {
-      if (assetType === "audio") {
-        setAudioAssetFile(null);
-      } else {
-        setVideoAssetFile(null);
-      }
+    setState("uploading");
+    try {
+      await api.uploadAsset(episodeId, form);
+      if (assetType === "audio") setAudioAssetFile(null);
+      else setVideoAssetFile(null);
+      setState("done");
       startTranscriptionEventStream(episodeId, assetType);
-      await loadEpisodes();
-    });
+      await Promise.all([loadEpisodes(), loadAssets()]);
+    } catch {
+      setState("error");
+    }
   }
 
   async function analyzeEpisode() {
@@ -885,7 +1008,7 @@ export default function App() {
     setBusy("Analysis");
     try {
       await api.analyze(episodeId, analysisPayload());
-      await Promise.all([loadEpisodes(), loadClips()]);
+      await Promise.all([loadEpisodes(), loadClips(), loadStats()]);
     } catch (error) {
       if (handleAuthFailure(error)) return;
       closeAnalysisEventStream();
@@ -1238,7 +1361,7 @@ export default function App() {
       </aside>
 
       <section className={`workspace ${hasActiveEpisode ? "episode-workspace" : "dashboard-only"}`}>
-        {!hasActiveEpisode && <DashboardOverview episodeCount={episodes.length} />}
+        {!hasActiveEpisode && <DashboardOverview episodeCount={episodes.length} stats={dashboardStats} />}
         {hasActiveEpisode && selectedEpisode && (
           <EpisodeWorkspace
             selectedEpisode={selectedEpisode}
@@ -1280,6 +1403,7 @@ export default function App() {
             canUploadDocuments={canUploadDocuments}
             hasMediaAsset={hasMediaAsset}
             visibleAnalysisEvent={visibleAnalysisEvent}
+            sectionEvents={sectionEvents}
             transcriptionEvent={transcriptionEvent}
             transcriptionAssetType={transcriptionAssetType}
 
@@ -1291,6 +1415,20 @@ export default function App() {
             uploadAsset={uploadAsset}
             uploadDocuments={uploadDocuments}
             uploadTranscript={uploadTranscript}
+            autoUploadAsset={autoUploadAsset}
+            autoUploadDocuments={autoUploadDocuments}
+            autoUploadTranscript={autoUploadTranscript}
+            audioUploadState={audioUploadState}
+            videoUploadState={videoUploadState}
+            docsUploadState={docsUploadState}
+            transcriptUploadState={transcriptUploadState}
+            setAudioUploadState={setAudioUploadState}
+            setVideoUploadState={setVideoUploadState}
+            setDocsUploadState={setDocsUploadState}
+            setTranscriptUploadState={setTranscriptUploadState}
+            setDocumentInputKey={setDocumentInputKey}
+            existingAssets={existingAssets}
+            deleteAsset={deleteAssetById}
             updateSectionEnabled={updateSectionEnabled}
             updateSectionCount={updateSectionCount}
             updateSectionDuration={updateSectionDuration}
@@ -1446,10 +1584,96 @@ export default function App() {
               </span>
               <h2 id="settings-title">Account</h2>
             </div>
-            <button className="ghost icon-button" type="button" onClick={() => setSettingsOpen(false)} aria-label="Close settings">
+            <button className="ghost icon-button" type="button" onClick={() => dismissSettings()} aria-label="Close settings">
               <XCircle size={18} />
             </button>
           </div>
+
+          <form className="settings-form show-profile-form" onSubmit={saveShowProfile}>
+            <div className="settings-section">
+              <div className="section-kicker">
+                <Radio size={15} />
+                Show Profile
+              </div>
+              <p className="setup-hint" style={{ marginTop: 0, marginBottom: "0.75rem" }}>
+                Used by the PRISM Agent across every episode — brand voice, mission, and audience context for clip selection and captions.
+              </p>
+              <div className="two-col">
+                <label>
+                  Show name
+                  <input
+                    value={showProfile.show_name ?? ""}
+                    onChange={(e) => setShowProfile({ ...showProfile, show_name: e.target.value })}
+                    placeholder="e.g. BetterTech"
+                  />
+                </label>
+                <label>
+                  Show tagline
+                  <input
+                    value={showProfile.show_tagline ?? ""}
+                    onChange={(e) => setShowProfile({ ...showProfile, show_tagline: e.target.value })}
+                    placeholder="e.g. Real conversations with engineering leaders"
+                  />
+                </label>
+              </div>
+              <label>
+                Show mission
+                <textarea
+                  rows={2}
+                  value={showProfile.show_mission ?? ""}
+                  onChange={(e) => setShowProfile({ ...showProfile, show_mission: e.target.value })}
+                  placeholder="e.g. Help B2B tech leaders make better decisions through honest, experience-driven insights"
+                />
+              </label>
+              <label>
+                Persistent audience (ICP) <span className="setup-label-hint">— overridden per episode when set</span>
+                <textarea
+                  rows={2}
+                  value={showProfile.persistent_icp ?? ""}
+                  onChange={(e) => setShowProfile({ ...showProfile, persistent_icp: e.target.value })}
+                  placeholder="e.g. CTOs and VPs of Engineering at B2B SaaS companies, 50-500 employees"
+                />
+              </label>
+              <label>
+                Brand voice / tone
+                <textarea
+                  rows={2}
+                  value={showProfile.brand_voice ?? ""}
+                  onChange={(e) => setShowProfile({ ...showProfile, brand_voice: e.target.value })}
+                  placeholder="e.g. Direct, no-hype, technically credible. Avoid buzzwords like 'synergy'."
+                />
+              </label>
+              <label>
+                Content goals
+                <textarea
+                  rows={2}
+                  value={showProfile.content_goals ?? ""}
+                  onChange={(e) => setShowProfile({ ...showProfile, content_goals: e.target.value })}
+                  placeholder="e.g. Drive newsletter signups, position the host as a trusted advisor"
+                />
+              </label>
+              <label>
+                Content to avoid
+                <textarea
+                  rows={2}
+                  value={showProfile.content_avoid ?? ""}
+                  onChange={(e) => setShowProfile({ ...showProfile, content_avoid: e.target.value })}
+                  placeholder="e.g. Competitor name-drops, politically sensitive topics, unverified claims"
+                />
+              </label>
+            </div>
+            {showProfileMessage && (
+              <div className={`status-line ${showProfileTone}`} role="alert">
+                {showProfileMessage}
+              </div>
+            )}
+            <div className="settings-actions">
+              <button type="submit" disabled={showProfileBusy}>
+                <Save size={16} />
+                {showProfileBusy ? "Saving" : "Save show profile"}
+              </button>
+            </div>
+          </form>
 
           <form className="settings-form" onSubmit={saveSettings}>
             <div className="settings-section">
@@ -1521,7 +1745,7 @@ export default function App() {
             )}
 
             <div className="settings-actions">
-              <button className="ghost" type="button" onClick={() => setSettingsOpen(false)}>
+              <button className="ghost" type="button" onClick={() => dismissSettings()}>
                 Cancel
               </button>
               <button type="submit" disabled={settingsBusy || !settingsForm.username.trim()}>

@@ -9,6 +9,7 @@ export type OutputSection = {
 };
 
 export type EpisodeContextForm = {
+  host_name: string;
   guest_name: string;
   guest_role: string;
   guest_company: string;
@@ -49,19 +50,13 @@ export const statusFilterOptions = [
   { value: "rejected", label: "Rejected" }
 ];
 
-export const stubbedDashboardStats = [
-  { key: "tiktok", label: "TikTok", value: 48 },
-  { key: "instagram_reels", label: "Reels", value: 36 },
-  { key: "youtube_shorts", label: "YouTube Shorts", value: 52 },
-  { key: "linkedin", label: "LinkedIn", value: 24 },
-  { key: "highlights", label: "Highlights", value: 17 }
-];
 
 export const DOCUMENT_ACCEPT = ".pdf,.docx,.txt,.md,.csv,.vtt,.srt";
 export const TRANSCRIPT_ACCEPT = ".txt,.md,.vtt,.srt,.csv";
 export const DEFAULT_SECTION_COUNT = 3;
 
 export const emptyContext: EpisodeContextForm = {
+  host_name: "",
   guest_name: "",
   guest_role: "",
   guest_company: "",

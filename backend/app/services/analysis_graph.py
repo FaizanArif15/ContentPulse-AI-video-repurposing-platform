@@ -19,7 +19,7 @@ from langgraph.types import Send
 from loguru import logger
 
 from app.core.config import get_settings
-from app.models import Asset, Episode, EpisodeContext, TranscriptSegment, WhisperxSegment
+from app.models import Asset, Episode, EpisodeContext, ShowProfile, TranscriptSegment, WhisperxSegment
 from app.schemas.api import ANALYSIS_SECTION_DURATION_DEFAULTS, AnalysisRequest
 from app.services.analysis import (
     LLM_MAX_TOKENS,
@@ -91,6 +91,7 @@ class SectionAnalysisError(RuntimeError):
 class SectionGraphState(TypedDict, total=False):
     episode: Episode
     context: EpisodeContext | None
+    show_profile: ShowProfile | None
     # whisperx_segments: timestamped segments from WhisperX (preferred when present)
     whisperx_segments: list[WhisperxSegment]
     # transcript_segments: parsed from uploaded transcript file (fallback)
@@ -162,6 +163,7 @@ async def run_section_analysis(
     request: AnalysisRequest,
     supporting_documents: list[Asset],
     *,
+    show_profile: ShowProfile | None = None,
     episode_id: str = "",
     enabled_sections: list[str] | None = None,
 ) -> tuple[list[DraftClip], str]:
@@ -171,6 +173,7 @@ async def run_section_analysis(
         {
             "episode": episode,
             "context": context,
+            "show_profile": show_profile,
             "whisperx_segments": whisperx_segments,
             "transcript_segments": transcript_segments,
             "transcript_source_asset": transcript_source_asset,
@@ -589,6 +592,7 @@ def _section_payload(state: SectionGraphState, job: SectionJob) -> dict[str, Any
             "recording_date": state["episode"].recording_date,
         },
         "context": _context_payload(state["context"]),
+        "show_profile": _show_profile_payload(state.get("show_profile")),
         "request": state["request"].model_dump(),
         "transcript": {
             "source": transcript_source,
@@ -678,12 +682,27 @@ def _context_payload(context: EpisodeContext | None) -> dict[str, Any]:
     if context is None:
         return {}
     return {
+        "host_name": context.host_name,
         "guest_name": context.guest_name,
         "guest_role": context.guest_role,
         "guest_company": context.guest_company,
         "icp": context.icp,
         "hot_topic": context.hot_topic,
         "episode_plan": context.episode_plan,
+    }
+
+
+def _show_profile_payload(profile: ShowProfile | None) -> dict[str, Any]:
+    if profile is None:
+        return {}
+    return {
+        "show_name": profile.show_name,
+        "show_tagline": profile.show_tagline,
+        "show_mission": profile.show_mission,
+        "persistent_icp": profile.persistent_icp,
+        "brand_voice": profile.brand_voice,
+        "content_goals": profile.content_goals,
+        "content_avoid": profile.content_avoid,
     }
 
 

@@ -631,6 +631,8 @@ def section_prompt_context(
 ) -> str:
     section = payload.get("section") if isinstance(payload.get("section"), dict) else {}
     episode = payload.get("episode") if isinstance(payload.get("episode"), dict) else {}
+    context = payload.get("context") if isinstance(payload.get("context"), dict) else {}
+    show_profile = payload.get("show_profile") if isinstance(payload.get("show_profile"), dict) else {}
     request = payload.get("request") if isinstance(payload.get("request"), dict) else {}
     transcript = payload.get("transcript") if isinstance(payload.get("transcript"), dict) else {}
     custom_instructions = str(request.get("custom_instructions") or "").strip()
@@ -648,6 +650,41 @@ def section_prompt_context(
     ]
     if episode.get("title"):
         lines.append(f"- episode title: {episode.get('title')}")
+    # Show / brand identity — global context for all clips
+    if show_profile.get("show_name"):
+        lines.append(f"- podcast / show name: {show_profile['show_name']}")
+    if show_profile.get("show_tagline"):
+        lines.append(f"- show tagline: {show_profile['show_tagline']}")
+    if show_profile.get("show_mission"):
+        lines.append(f"- show mission: {show_profile['show_mission']}")
+    if show_profile.get("brand_voice"):
+        lines.append(f"- brand voice / tone: {show_profile['brand_voice']}")
+    if show_profile.get("content_goals"):
+        lines.append(f"- content goals: {show_profile['content_goals']}")
+    if show_profile.get("content_avoid"):
+        lines.append(f"- content to avoid: {show_profile['content_avoid']}")
+    # Episode-level context
+    if context.get("host_name"):
+        lines.append(f"- host name: {context['host_name']}")
+    if context.get("guest_name"):
+        lines.append(f"- guest name: {context['guest_name']}")
+    if context.get("guest_role"):
+        lines.append(f"- guest role / title: {context['guest_role']}")
+    if context.get("guest_company"):
+        lines.append(f"- guest company / organisation: {context['guest_company']}")
+    if context.get("hot_topic"):
+        lines.append(f"- episode hot topic / main angle: {context['hot_topic']}")
+    # Audience: episode ICP takes priority; fall back to show's persistent ICP
+    episode_icp = context.get("icp") or show_profile.get("persistent_icp")
+    if episode_icp:
+        lines.append(
+            f"- ideal audience (ICP): {episode_icp} — "
+            "select clips and write captions/hashtags that will resonate with this audience"
+        )
+    if context.get("episode_plan"):
+        lines.append(
+            f"- editorial notes / what to find or avoid: {context['episode_plan']}"
+        )
     if custom_instructions:
         lines.append(f"- custom instructions: {custom_instructions}")
     if file_manifest is not None:
@@ -828,6 +865,7 @@ def context_summary(context: EpisodeContext | None) -> dict[str, Any]:
     if context is None:
         return {}
     return {
+        "host_name": context.host_name,
         "guest_name": context.guest_name,
         "guest_role": context.guest_role,
         "guest_company": context.guest_company,

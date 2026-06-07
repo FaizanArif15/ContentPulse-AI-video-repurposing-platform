@@ -18,12 +18,35 @@ class EpisodeAutoTitleRequest(BaseModel):
 
 
 class EpisodeContextUpdate(BaseModel):
+    host_name: str | None = None
     guest_name: str | None = None
     guest_role: str | None = None
     guest_company: str | None = None
     icp: str | None = None
     hot_topic: str | None = None
     episode_plan: str | None = None
+
+
+class ShowProfileUpdate(BaseModel):
+    show_name: str | None = Field(default=None, max_length=255)
+    show_tagline: str | None = None
+    show_mission: str | None = None
+    persistent_icp: str | None = None
+    brand_voice: str | None = None
+    content_goals: str | None = None
+    content_avoid: str | None = None
+
+
+class ShowProfileRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    show_name: str | None = None
+    show_tagline: str | None = None
+    show_mission: str | None = None
+    persistent_icp: str | None = None
+    brand_voice: str | None = None
+    content_goals: str | None = None
+    content_avoid: str | None = None
 
 
 class AuthLoginRequest(BaseModel):
@@ -188,6 +211,7 @@ class ClipRead(BaseModel):
 class EpisodeContextRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
+    host_name: str | None = None
     guest_name: str | None = None
     guest_role: str | None = None
     guest_company: str | None = None
@@ -274,3 +298,55 @@ class AiProviderRead(BaseModel):
     azure_openai_transcription_configured: bool
     openai_configured: bool
     ollama_configured: bool = False
+
+
+class PlatformClipStats(BaseModel):
+    tiktok: int = 0
+    instagram_reels: int = 0
+    youtube_shorts: int = 0
+    linkedin: int = 0
+    highlights: int = 0
+
+
+class ClipStatusStats(BaseModel):
+    draft: int = 0
+    recommended: int = 0
+    approved: int = 0
+    rejected: int = 0
+    exported: int = 0
+
+
+class RenderStats(BaseModel):
+    total: int = 0
+    video: int = 0
+    audio: int = 0
+    pending: int = 0
+    completed: int = 0
+    failed: int = 0
+
+
+class PlatformStatusBreakdown(BaseModel):
+    total: int = 0
+    approved: int = 0
+    recommended: int = 0
+    rejected: int = 0
+
+
+class PlatformStatusStats(BaseModel):
+    tiktok: PlatformStatusBreakdown = PlatformStatusBreakdown()
+    instagram_reels: PlatformStatusBreakdown = PlatformStatusBreakdown()
+    youtube_shorts: PlatformStatusBreakdown = PlatformStatusBreakdown()
+    linkedin: PlatformStatusBreakdown = PlatformStatusBreakdown()
+    highlights: PlatformStatusBreakdown = PlatformStatusBreakdown()
+
+
+class DashboardStatsRead(BaseModel):
+    total_episodes: int
+    total_clips: int
+    clips_by_platform: PlatformClipStats
+    clips_by_status: ClipStatusStats
+    platform_status: PlatformStatusStats
+    approved_clips: int
+    total_renders: RenderStats
+    total_exports: int
+    total_assets: int

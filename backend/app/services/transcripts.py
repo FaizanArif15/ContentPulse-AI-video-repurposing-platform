@@ -9,7 +9,7 @@ from loguru import logger
 
 
 LABEL_TS_RE = re.compile(
-    r"^.*?\s*\((?P<ts>\d{1,2}:\d{2}(?::\d{2})?(?:[\.,]\d{1,3})?)\)\s*$"
+    r"^(?P<speaker>.*?)\s*\((?P<ts>\d{1,2}:\d{2}(?::\d{2})?(?:[\.,]\d{1,3})?)\)\s*$"
 )
 INLINE_TS_RE = re.compile(
     r"^(?P<ts>\d{1,2}:\d{2}(?::\d{2})?(?:[\.,]\d{1,3})?)\s*[-–—:]\s*(?P<text>.+)$"
@@ -121,6 +121,7 @@ def _parse_riverside_txt(content: str) -> list[ParsedSegment]:
     lines = content.replace("\r\n", "\n").replace("\r", "\n").splitlines()
     segments: list[ParsedSegment] = []
     start: float | None = None
+    current_speaker: str | None = None
     buffer: list[str] = []
 
     def flush() -> None:
@@ -135,6 +136,7 @@ def _parse_riverside_txt(content: str) -> list[ParsedSegment]:
                     start_seconds=start,
                     end_seconds=start + _estimate_duration(text),
                     text=text,
+                    speaker=current_speaker or None,
                 )
             )
         buffer = []
@@ -148,6 +150,8 @@ def _parse_riverside_txt(content: str) -> list[ParsedSegment]:
         if label_match:
             flush()
             start = timestamp_to_seconds(label_match.group("ts"))
+            speaker_raw = label_match.group("speaker").strip()
+            current_speaker = speaker_raw if speaker_raw else None
         elif inline_match:
             flush()
             start = timestamp_to_seconds(inline_match.group("ts"))
@@ -155,8 +159,20 @@ def _parse_riverside_txt(content: str) -> list[ParsedSegment]:
         else:
             buffer.append(stripped)
     flush()
-    logger.debug("Riverside transcript parser produced segments={}", len(segments))
+    named = sum(1 for s in segments if s.speaker)
+    logger.debug(
+        "Riverside transcript parser produced segments={} named_speakers={}",
+        len(segments), named,
+    )
     return segments
+
+
+def has_named_speakers(segments: list[ParsedSegment]) -> bool:
+    """Return True if at least one segment has a non-generic speaker name."""
+    for seg in segments:
+        if seg.speaker and not seg.speaker.upper().startswith("SPEAKER"):
+            return True
+    return False
 
 
 def _parse_untimed_text(content: str) -> list[ParsedSegment]:
@@ -204,3 +220,61 @@ def _estimate_duration(text: str) -> float:
 
 def _clean_text(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
+
+
+def map_speakers_from_named_transcript(
+    whisperx_segments: list,           # list[WhisperxSegment ORM objects]
+    named_segments: list[ParsedSegment],
+    min_overlap_ratio: float = 0.3,
+) -> dict[str, str | None]:
+    """Map WhisperX segment IDs to real speaker names using time-window overlap.
+
+    For each WhisperX segment find the named-transcript window with the greatest
+    overlap.  Only assign a name when the overlap covers at least `min_overlap_ratio`
+    of the WhisperX segment duration (avoids mis-labelling tiny overlaps).
+
+    Returns a dict {whisperx_segment_id: speaker_name_or_None}.
+    """
+    if not named_segments or not whisperx_segments:
+        return {}
+
+    # Pre-build named windows with real end times (already finalised by caller)
+    named = [
+        (s.start_seconds, s.end_seconds, s.speaker)
+        for s in named_segments
+        if s.speaker
+    ]
+    if not named:
+        return {}
+
+    result: dict[str, str | None] = {}
+
+    for seg in whisperx_segments:
+        wx_start: float = seg.start_seconds
+        wx_end: float = seg.end_seconds
+        wx_dur = max(wx_end - wx_start, 0.001)
+
+        best_speaker: str | None = None
+        best_overlap: float = 0.0
+
+        for n_start, n_end, n_speaker in named:
+            # Overlap = intersection of [wx_start, wx_end] and [n_start, n_end]
+            overlap = max(0.0, min(wx_end, n_end) - max(wx_start, n_start))
+            if overlap > best_overlap:
+                best_overlap = overlap
+                best_speaker = n_speaker
+
+        # Only assign if overlap is meaningful relative to segment length
+        if best_overlap / wx_dur >= min_overlap_ratio:
+            result[seg.id] = best_speaker
+        else:
+            result[seg.id] = None
+
+    assigned = sum(1 for v in result.values() if v)
+    logger.info(
+        "Speaker mapping complete whisperx_segments={} assigned={} unassigned={}",
+        len(whisperx_segments),
+        assigned,
+        len(result) - assigned,
+    )
+    return result

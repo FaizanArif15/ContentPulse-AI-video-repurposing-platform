@@ -16,6 +16,7 @@ from app.models import (
     ClipMetadata,
     Episode,
     EpisodeContext,
+    ShowProfile,
     TranscriptSegment,
     WhisperxSegment,
 )
@@ -24,6 +25,7 @@ from app.services.analysis_events import publish_analysis_event
 from app.services.llm import suggest_episode_title
 from app.services.media_analysis import run_media_analysis_async, silences_from_analysis, refine_clip_timing
 from app.services.observability import observation, safe_update
+from app.services.transcripts import map_speakers_from_named_transcript
 
 
 PLATFORM_LABELS = {
@@ -76,7 +78,7 @@ class AnalysisResult:
 
 
 async def analyze_episode(
-    session: AsyncSession, episode_id: str, request: AnalysisRequest
+    session: AsyncSession, episode_id: str, request: AnalysisRequest, *, user_id: str | None = None
 ) -> AnalysisResult:
     logger.info(
         "Starting section analysis episode_id={} provider={} sections={}",
@@ -107,6 +109,7 @@ async def analyze_episode(
         )
 
         context = await _get_context(session, episode_id)
+        show_profile = await _get_show_profile(session, user_id) if user_id else None
         whisperx_segments = await _get_whisperx_segments(session, episode_id)
         transcript_segments = await _get_segments(session, episode_id)
         transcript_source_asset = await _get_transcript_source_asset(session, episode_id)
@@ -119,8 +122,44 @@ async def analyze_episode(
             logger.warning("Analysis failed, no transcript available episode_id={}", episode_id)
             raise ValueError(
                 "A transcript is required before analysis. "
-                "Upload an audio file for WhisperX transcription, or upload a transcript file."
+                "Upload an audio or video file — transcription runs automatically on upload."
             )
+
+        # ── Speaker mapping ───────────────────────────────────────────────────
+        # If WhisperX segments exist AND named transcript segments exist (e.g.
+        # Riverside format with "Speaker Name (timestamp)" lines), map real names
+        # onto WhisperX segments using time-window overlap.  Runs every analysis
+        # so it works regardless of upload order (audio-first or transcript-first).
+        if has_whisperx and has_transcript_segments:
+            # Check if transcript has real speaker names (not SPEAKER_XX generic labels)
+            real_speakers = [
+                s for s in transcript_segments
+                if s.speaker and not s.speaker.upper().startswith("SPEAKER")
+            ]
+            if real_speakers:
+                from app.services.transcripts import ParsedSegment as _PS
+                named_parsed = [
+                    _PS(
+                        start_seconds=s.start_seconds,
+                        end_seconds=s.end_seconds,
+                        text=s.text,
+                        speaker=s.speaker,
+                    )
+                    for s in real_speakers
+                ]
+                speaker_map = map_speakers_from_named_transcript(whisperx_segments, named_parsed)
+                updated = 0
+                for seg in whisperx_segments:
+                    name = speaker_map.get(seg.id)
+                    if name and name != seg.speaker:
+                        seg.speaker = name
+                        updated += 1
+                if updated:
+                    await session.flush()
+                    logger.info(
+                        "Speaker names mapped at analysis time episode_id={} updated={}",
+                        episode_id, updated,
+                    )
 
         supporting_documents = await _get_supporting_documents(session, episode_id)
         await publish_analysis_event(
@@ -148,6 +187,7 @@ async def analyze_episode(
                 transcript_source_asset,
                 request,
                 supporting_documents,
+                show_profile=show_profile,
                 episode_id=episode_id,
                 enabled_sections=enabled_sections,
             )
@@ -214,7 +254,7 @@ async def analyze_episode(
             )
             session.add(clip)
             await session.flush()
-            session.add(_metadata_for_clip(clip.id, draft.target_platform, context, draft))
+            session.add(_metadata_for_clip(clip.id, draft.target_platform, context, draft, show_profile))
 
         episode.status = "analyzed"
         summary = (
@@ -424,6 +464,7 @@ def _metadata_for_clip(
     target_platform: str,
     context: EpisodeContext | None,
     draft: DraftClip,
+    show_profile: ShowProfile | None = None,
 ) -> ClipMetadata:
     llm_metadata = draft.metadata_by_platform.get(target_platform)
     if llm_metadata is not None:
@@ -434,9 +475,10 @@ def _metadata_for_clip(
             hashtags=llm_metadata.hashtags,
         )
 
+    show_name = (show_profile.show_name if show_profile and show_profile.show_name else None)
     platform_label = PLATFORM_LABELS.get(target_platform, target_platform.replace("_", " ").title())
-    topic = context.hot_topic if context and context.hot_topic else "AI strategy"
-    title = _title_for(draft, topic)
+    topic = context.hot_topic if context and context.hot_topic else "tech strategy"
+    title = _title_for(draft, topic, show_name=show_name)
     caption = (
         f"{title}\n\n{_clip_text(draft.excerpt, 280)}\n\n"
         f"Built for {platform_label} with a focus on {topic}."
@@ -445,8 +487,13 @@ def _metadata_for_clip(
         clip_id=clip_id,
         title=title,
         caption=caption,
-        hashtags=_hashtags(topic, target_platform),
+        hashtags=_hashtags(topic, target_platform, show_name=show_name),
     )
+
+
+async def _get_show_profile(session: AsyncSession, user_id: str) -> ShowProfile | None:
+    result = await session.execute(select(ShowProfile).where(ShowProfile.user_id == user_id))
+    return result.scalar_one_or_none()
 
 
 async def _get_context(session: AsyncSession, episode_id: str) -> EpisodeContext | None:
@@ -537,15 +584,17 @@ def _is_duplicate_window(
     return False
 
 
-def _title_for(draft: DraftClip, topic: str) -> str:
+def _title_for(draft: DraftClip, topic: str, *, show_name: str | None = None) -> str:
+    label = show_name or "this podcast"
     if draft.target_platform == "highlights":
-        return f"The deeper BetterTech take on {topic}"[:95]
-    return f"A sharp BetterTech insight on {topic}"[:95]
+        return f"The deeper {label} take on {topic}"[:95]
+    return f"A sharp {label} insight on {topic}"[:95]
 
 
-def _hashtags(topic: str, platform: str) -> list[str]:
+def _hashtags(topic: str, platform: str, *, show_name: str | None = None) -> list[str]:
     words = [word.title() for word in re.findall(r"[A-Za-z][A-Za-z0-9]+", topic)[:3]]
-    base = ["BetterTech", "AI", "TechLeadership"]
+    show_tag = re.sub(r"\s+", "", show_name or "Podcast").title()
+    base = [show_tag, "AI", "TechLeadership"]
     if platform == "linkedin":
         base.append("DigitalTransformation")
     if platform in {"tiktok", "instagram_reels", "youtube_shorts"}:
@@ -567,6 +616,132 @@ async def _get_video_or_audio_asset(session: AsyncSession, episode_id: str) -> A
         .order_by(Asset.created_at.desc())
     )
     return result.scalars().first()
+
+
+async def _get_video_asset(session: AsyncSession, episode_id: str) -> Asset | None:
+    result = await session.execute(
+        select(Asset)
+        .where(Asset.episode_id == episode_id, Asset.asset_type == "video")
+        .order_by(Asset.created_at.desc())
+    )
+    return result.scalars().first()
+
+
+async def _auto_extract_and_transcribe(
+    session: AsyncSession,
+    episode_id: str,
+    video_asset: Asset,
+) -> list[WhisperxSegment]:
+    """Extract audio from video with FFmpeg, run WhisperX, persist segments, return them."""
+    import asyncio
+    from pathlib import Path
+    from sqlalchemy import delete as sa_delete
+    from app.models import TranscriptWord
+    from app.services.rendering import extract_audio_from_video
+    from app.services.audio_transcription import transcribe_audio_file, AudioTranscriptionUnavailable
+
+    settings = get_settings()
+    video_path = Path(video_asset.path)
+    stem = video_path.stem
+    audio_dir = settings.uploads_dir / episode_id / "audio"
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    audio_path = audio_dir / f"{stem}_extracted.m4a"
+
+    await publish_analysis_event(
+        episode_id,
+        "analysis.extracting_audio",
+        "Extracting audio from video — preparing for transcription",
+        progress=6,
+    )
+    logger.info("Auto-extracting audio episode_id={} video={} audio={}", episode_id, video_path, audio_path)
+
+    try:
+        extract_audio_from_video(video_path, audio_path)
+    except Exception as exc:
+        logger.exception("Auto audio extraction failed episode_id={} error={}", episode_id, exc)
+        raise ValueError(f"Could not extract audio from video: {exc}") from exc
+
+    # Save extracted audio as an Asset so it's available for rendering
+    from app.models import Asset as AssetModel
+    audio_asset = AssetModel(
+        episode_id=episode_id,
+        asset_type="audio",
+        filename=audio_path.name,
+        content_type="audio/mp4",
+        path=str(audio_path),
+    )
+    session.add(audio_asset)
+    await session.flush()
+
+    await publish_analysis_event(
+        episode_id,
+        "analysis.transcribing",
+        "Audio extracted — running WhisperX transcription",
+        progress=8,
+    )
+
+    loop = asyncio.get_event_loop()
+
+    def _progress_cb(step: str, pct: int) -> None:
+        # Map WhisperX 10–90% into analysis 8–30% range
+        mapped = 8 + int((pct / 100) * 22)
+        asyncio.run_coroutine_threadsafe(
+            publish_analysis_event(episode_id, "analysis.transcribing", step, progress=mapped),
+            loop,
+        )
+
+    try:
+        parsed, parsed_words = await transcribe_audio_file(audio_path, "audio/mp4", progress_cb=_progress_cb)
+    except AudioTranscriptionUnavailable as exc:
+        raise ValueError(f"WhisperX unavailable: {exc}") from exc
+    except Exception as exc:
+        logger.exception("Auto transcription failed episode_id={} error={}", episode_id, exc)
+        raise ValueError(f"Transcription failed: {exc}") from exc
+
+    if not parsed:
+        raise ValueError("WhisperX produced no segments from extracted audio.")
+
+    await publish_analysis_event(
+        episode_id,
+        "analysis.transcribing",
+        f"Transcription complete — {len(parsed)} segments, saving…",
+        progress=30,
+    )
+
+    # Clear any stale segments, persist fresh ones
+    await session.execute(sa_delete(TranscriptWord).where(TranscriptWord.episode_id == episode_id))
+    await session.execute(sa_delete(WhisperxSegment).where(WhisperxSegment.episode_id == episode_id))
+
+    segment_records: list[WhisperxSegment] = []
+    for seg in parsed:
+        record = WhisperxSegment(
+            episode_id=episode_id,
+            start_seconds=seg.start_seconds,
+            end_seconds=seg.end_seconds,
+            text=seg.text,
+            speaker=seg.speaker,
+        )
+        session.add(record)
+        segment_records.append(record)
+    await session.flush()
+
+    if parsed_words:
+        for pw in parsed_words:
+            seg_id = segment_records[pw.segment_index].id if pw.segment_index < len(segment_records) else None
+            session.add(TranscriptWord(
+                episode_id=episode_id,
+                whisperx_segment_id=seg_id,
+                word=pw.word,
+                start_seconds=pw.start_seconds,
+                end_seconds=pw.end_seconds,
+            ))
+    await session.commit()
+
+    logger.info(
+        "Auto-transcription saved episode_id={} segments={} words={}",
+        episode_id, len(segment_records), len(parsed_words) if parsed_words else 0,
+    )
+    return segment_records
 
 
 async def _apply_media_refinement(episode_id: str, source_path_str: str) -> None:

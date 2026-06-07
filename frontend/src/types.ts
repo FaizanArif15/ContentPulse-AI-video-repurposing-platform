@@ -14,12 +14,23 @@ export type Episode = {
 };
 
 export type EpisodeContext = {
+  host_name?: string | null;
   guest_name?: string | null;
   guest_role?: string | null;
   guest_company?: string | null;
   icp?: string | null;
   hot_topic?: string | null;
   episode_plan?: string | null;
+};
+
+export type ShowProfile = {
+  show_name?: string | null;
+  show_tagline?: string | null;
+  show_mission?: string | null;
+  persistent_icp?: string | null;
+  brand_voice?: string | null;
+  content_goals?: string | null;
+  content_avoid?: string | null;
 };
 
 export type ClipMetadata = {
@@ -124,6 +135,50 @@ export type KeywordSuggestionResponse = {
   related_video_count: number;
   related_video_titles: string[];
   warning?: string | null;
+};
+
+export type PlatformStatusBreakdown = {
+  total: number;
+  approved: number;
+  recommended: number;
+  rejected: number;
+};
+
+export type DashboardStats = {
+  total_episodes: number;
+  total_clips: number;
+  clips_by_platform: {
+    tiktok: number;
+    instagram_reels: number;
+    youtube_shorts: number;
+    linkedin: number;
+    highlights: number;
+  };
+  clips_by_status: {
+    draft: number;
+    recommended: number;
+    approved: number;
+    rejected: number;
+    exported: number;
+  };
+  platform_status: {
+    tiktok: PlatformStatusBreakdown;
+    instagram_reels: PlatformStatusBreakdown;
+    youtube_shorts: PlatformStatusBreakdown;
+    linkedin: PlatformStatusBreakdown;
+    highlights: PlatformStatusBreakdown;
+  };
+  approved_clips: number;
+  total_renders: {
+    total: number;
+    video: number;
+    audio: number;
+    pending: number;
+    completed: number;
+    failed: number;
+  };
+  total_exports: number;
+  total_assets: number;
 };
 
 export type AnalysisSectionKey = "tiktok" | "instagram_reels" | "youtube_shorts" | "linkedin" | "highlights";

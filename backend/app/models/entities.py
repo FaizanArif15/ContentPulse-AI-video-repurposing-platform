@@ -30,6 +30,25 @@ class User(Base, TimestampMixin):
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     episodes: Mapped[list["Episode"]] = relationship(back_populates="owner")
+    show_profile: Mapped["ShowProfile | None"] = relationship(
+        back_populates="user", cascade="all, delete-orphan", uselist=False
+    )
+
+
+class ShowProfile(Base, TimestampMixin):
+    __tablename__ = "show_profiles"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True, index=True)
+    show_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    show_tagline: Mapped[str | None] = mapped_column(Text, nullable=True)
+    show_mission: Mapped[str | None] = mapped_column(Text, nullable=True)
+    persistent_icp: Mapped[str | None] = mapped_column(Text, nullable=True)
+    brand_voice: Mapped[str | None] = mapped_column(Text, nullable=True)
+    content_goals: Mapped[str | None] = mapped_column(Text, nullable=True)
+    content_avoid: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    user: Mapped["User"] = relationship(back_populates="show_profile")
 
 
 class Episode(Base, TimestampMixin):
@@ -68,6 +87,7 @@ class EpisodeContext(Base, TimestampMixin):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     episode_id: Mapped[str] = mapped_column(ForeignKey("episodes.id", ondelete="CASCADE"), unique=True)
+    host_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     guest_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     guest_role: Mapped[str | None] = mapped_column(String(255), nullable=True)
     guest_company: Mapped[str | None] = mapped_column(String(255), nullable=True)

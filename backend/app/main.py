@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 from time import perf_counter
 
@@ -45,6 +46,9 @@ async def lifespan(_: FastAPI):
         settings.api_v1_prefix,
     )
     await _reset_stale_media_analysis()
+    if settings.transcription_provider == "whisperx":
+        from app.services.whisperx_transcription import preload_whisperx_model
+        await asyncio.to_thread(preload_whisperx_model, settings)
     yield
     logger.info("Shutting down {}", settings.app_name)
     flush_langfuse()

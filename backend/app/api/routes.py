@@ -20,6 +20,7 @@ from app.models import (
     EpisodeContext,
     ExportPack,
     RenderedClip,
+    ShowProfile,
     TranscriptSegment,
     TranscriptWord,
     WhisperxSegment,
@@ -39,6 +40,9 @@ from app.schemas.api import (
     CLIP_STATUSES,
     ClipRead,
     ClipStatusUpdate,
+    DashboardStatsRead,
+    PlatformStatusBreakdown,
+    PlatformStatusStats,
     EpisodeAutoTitleRequest,
     EpisodeContextRead,
     EpisodeContextUpdate,
@@ -49,6 +53,8 @@ from app.schemas.api import (
     KeywordSuggestionRequest,
     KeywordSuggestionResponse,
     RenderRequest,
+    ShowProfileRead,
+    ShowProfileUpdate,
     TranscriptSegmentRead,
     TranscriptSegmentsResponse,
     TranscriptUploadResult,
@@ -93,6 +99,26 @@ from app.services.youtube_keywords import suggest_keywords_for_clip
 
 router = APIRouter()
 
+# Per-episode transcription lock — prevents double-transcription when audio and
+# video are uploaded concurrently or in quick succession while WhisperX is running.
+# Keys are episode_ids; values are asyncio.Lock instances.
+_transcription_locks: dict[str, asyncio.Lock] = {}
+_transcription_locks_meta: dict[str, bool] = {}  # True = transcription in flight
+
+
+def _transcription_lock(episode_id: str) -> asyncio.Lock:
+    if episode_id not in _transcription_locks:
+        _transcription_locks[episode_id] = asyncio.Lock()
+    return _transcription_locks[episode_id]
+
+
+def _transcription_in_flight(episode_id: str) -> bool:
+    return _transcription_locks_meta.get(episode_id, False)
+
+
+def _set_transcription_in_flight(episode_id: str, value: bool) -> None:
+    _transcription_locks_meta[episode_id] = value
+
 
 def _effective_chat_provider(requested_provider: str) -> str:
     # Always resolve from .env — ignore what the frontend sends.
@@ -103,6 +129,129 @@ def _effective_chat_provider(requested_provider: str) -> str:
 async def health() -> dict[str, str]:
     logger.debug("Health check requested")
     return {"status": "ok"}
+
+
+@router.get("/stats", response_model=DashboardStatsRead)
+async def dashboard_stats(
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+) -> DashboardStatsRead:
+    user_id = _current_owner_user_id(request)
+
+    # Episode count
+    total_episodes = await _count(session, Episode, Episode.owner_user_id == user_id)
+
+    # Episode ids owned by this user (subquery for downstream filters)
+    episode_ids_subq = select(Episode.id).where(Episode.owner_user_id == user_id).scalar_subquery()
+
+    # Total clips
+    total_clips = await _count(session, ClipCandidate, ClipCandidate.episode_id.in_(episode_ids_subq))
+
+    # Clips by platform
+    platform_rows = await session.execute(
+        select(ClipCandidate.target_platform, func.count(ClipCandidate.id))
+        .where(ClipCandidate.episode_id.in_(episode_ids_subq))
+        .group_by(ClipCandidate.target_platform)
+    )
+    platform_counts: dict[str, int] = {row[0]: row[1] for row in platform_rows}
+
+    # Clips by status
+    status_rows = await session.execute(
+        select(ClipCandidate.status, func.count(ClipCandidate.id))
+        .where(ClipCandidate.episode_id.in_(episode_ids_subq))
+        .group_by(ClipCandidate.status)
+    )
+    status_counts: dict[str, int] = {row[0]: row[1] for row in status_rows}
+
+    # Clip ids owned by this user (for render queries)
+    clip_ids_subq = select(ClipCandidate.id).where(
+        ClipCandidate.episode_id.in_(episode_ids_subq)
+    ).scalar_subquery()
+
+    # Render stats
+    render_rows = await session.execute(
+        select(RenderedClip.render_type, RenderedClip.status, func.count(RenderedClip.id))
+        .where(RenderedClip.clip_id.in_(clip_ids_subq))
+        .group_by(RenderedClip.render_type, RenderedClip.status)
+    )
+    render_video = render_audio = render_pending = render_completed = render_failed = 0
+    for rtype, rstatus, cnt in render_rows:
+        if rtype == "video":
+            render_video += cnt
+        elif rtype == "audio":
+            render_audio += cnt
+        if rstatus == "pending":
+            render_pending += cnt
+        elif rstatus == "completed":
+            render_completed += cnt
+        elif rstatus == "failed":
+            render_failed += cnt
+
+    render_total = render_video + render_audio
+
+    # Per-platform status breakdown (single query: platform × status → count)
+    platform_status_rows = await session.execute(
+        select(ClipCandidate.target_platform, ClipCandidate.status, func.count(ClipCandidate.id))
+        .where(ClipCandidate.episode_id.in_(episode_ids_subq))
+        .group_by(ClipCandidate.target_platform, ClipCandidate.status)
+    )
+    # accumulate into nested dict
+    ps: dict[str, dict[str, int]] = {}
+    for platform, status, cnt in platform_status_rows:
+        ps.setdefault(platform, {})[status] = cnt
+
+    def _ps(key: str) -> PlatformStatusBreakdown:
+        d = ps.get(key, {})
+        total = sum(d.values())
+        return PlatformStatusBreakdown(
+            total=total,
+            approved=d.get("approved", 0),
+            recommended=d.get("recommended", 0),
+            rejected=d.get("rejected", 0),
+        )
+
+    # Export packs
+    total_exports = await _count(session, ExportPack, ExportPack.episode_id.in_(episode_ids_subq))
+
+    # Assets
+    total_assets = await _count(session, Asset, Asset.episode_id.in_(episode_ids_subq))
+
+    return DashboardStatsRead(
+        total_episodes=total_episodes,
+        total_clips=total_clips,
+        clips_by_platform=dict(
+            tiktok=platform_counts.get("tiktok", 0),
+            instagram_reels=platform_counts.get("instagram_reels", 0),
+            youtube_shorts=platform_counts.get("youtube_shorts", 0),
+            linkedin=platform_counts.get("linkedin", 0),
+            highlights=platform_counts.get("highlights", 0),
+        ),
+        clips_by_status=dict(
+            draft=status_counts.get("draft", 0),
+            recommended=status_counts.get("recommended", 0),
+            approved=status_counts.get("approved", 0),
+            rejected=status_counts.get("rejected", 0),
+            exported=status_counts.get("exported", 0),
+        ),
+        platform_status=PlatformStatusStats(
+            tiktok=_ps("tiktok"),
+            instagram_reels=_ps("instagram_reels"),
+            youtube_shorts=_ps("youtube_shorts"),
+            linkedin=_ps("linkedin"),
+            highlights=_ps("highlights"),
+        ),
+        approved_clips=status_counts.get("approved", 0),
+        total_renders=dict(
+            total=render_total,
+            video=render_video,
+            audio=render_audio,
+            pending=render_pending,
+            completed=render_completed,
+            failed=render_failed,
+        ),
+        total_exports=total_exports,
+        total_assets=total_assets,
+    )
 
 
 @router.post("/auth/login", response_model=AuthSessionRead)
@@ -253,6 +402,69 @@ async def logout(request: Request) -> dict[str, str]:
         revoke_access_token(token, get_settings())
     logger.info("Logout requested username={}", user.username if user else "unknown")
     return {"status": "ok"}
+
+
+DEFAULT_SHOW_PROFILE = ShowProfileUpdate(
+    show_name="BetterTech",
+    show_tagline="Real conversations with the builders and leaders shaping B2B technology",
+    show_mission=(
+        "Help B2B tech founders, CTOs, and engineering leaders make better decisions "
+        "by sharing honest, experience-driven insights from operators who've been there."
+    ),
+    persistent_icp=(
+        "CTOs, VPs of Engineering, and B2B SaaS founders at companies with 50-500 employees "
+        "focused on growth, product-led strategies, and scaling their engineering teams."
+    ),
+    brand_voice=(
+        "Direct, technically credible, and no-hype. Avoid buzzwords like 'synergy', 'disruptive', "
+        "or 'revolutionary'. Speak plainly to practitioners, not to investors."
+    ),
+    content_goals=(
+        "Drive newsletter signups, grow a community of B2B tech leaders, and position "
+        "BetterTech as the trusted resource for hands-on engineering and product strategy."
+    ),
+    content_avoid=(
+        "Avoid competitor name-drops, politically sensitive topics, unverified claims, "
+        "and anything that sounds like a sales pitch rather than genuine insight."
+    ),
+)
+
+
+async def _get_or_create_show_profile(session: AsyncSession, user_id: str) -> ShowProfile:
+    result = await session.execute(select(ShowProfile).where(ShowProfile.user_id == user_id))
+    profile = result.scalar_one_or_none()
+    if profile is None:
+        profile = ShowProfile(user_id=user_id, **DEFAULT_SHOW_PROFILE.model_dump())
+        session.add(profile)
+        await session.commit()
+        await session.refresh(profile)
+        logger.info("Created default show profile for user_id={}", user_id)
+    return profile
+
+
+@router.get("/show-profile", response_model=ShowProfileRead)
+async def get_show_profile(
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+) -> ShowProfile:
+    user_id = _current_owner_user_id(request)
+    return await _get_or_create_show_profile(session, user_id)
+
+
+@router.patch("/show-profile", response_model=ShowProfileRead)
+async def update_show_profile(
+    payload: ShowProfileUpdate,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+) -> ShowProfile:
+    user_id = _current_owner_user_id(request)
+    profile = await _get_or_create_show_profile(session, user_id)
+    for key, value in payload.model_dump().items():
+        setattr(profile, key, value)
+    await session.commit()
+    await session.refresh(profile)
+    logger.info("Updated show profile for user_id={}", user_id)
+    return profile
 
 
 @router.get("/ai/providers", response_model=AiProviderRead)
@@ -468,7 +680,7 @@ async def upload_asset(
     )
 
     # Kick off WhisperX transcription in the background for audio uploads,
-    # but only if no whisperx_segments already exist for this episode.
+    # but only if no whisperx_segments already exist AND no transcription is in flight.
     if asset_type == "audio" and is_transcribable_upload(file.filename, file.content_type):
         existing_count = await session.scalar(
             select(func.count()).select_from(WhisperxSegment).where(WhisperxSegment.episode_id == episode_id)
@@ -479,12 +691,18 @@ async def upload_asset(
                 existing_count,
                 episode_id,
             )
+        elif _transcription_in_flight(episode_id):
+            logger.info(
+                "Skipping WhisperX — transcription already in flight episode_id={}",
+                episode_id,
+            )
         else:
             logger.info(
                 "Scheduling background WhisperX transcription episode_id={} path={}",
                 episode_id,
                 path,
             )
+            _set_transcription_in_flight(episode_id, True)
             background_tasks.add_task(
                 _transcribe_audio_background,
                 episode_id=episode_id,
@@ -492,8 +710,7 @@ async def upload_asset(
                 content_type=file.content_type,
             )
 
-    # When a video is uploaded with no existing audio asset, extract audio from it
-    # so WhisperX can transcribe it and audio renders have a dedicated source.
+    # Video upload — extract audio and transcribe, unless audio/segments exist or transcription running.
     if asset_type == "video" and is_transcribable_upload(file.filename, file.content_type):
         existing_audio = await session.scalar(
             select(func.count()).select_from(Asset).where(
@@ -501,20 +718,28 @@ async def upload_asset(
             )
         )
         existing_segments = await session.scalar(
-            select(func.count()).select_from(WhisperxSegment).where(WhisperxSegment.episode_id == episode_id)
+            select(func.count()).select_from(WhisperxSegment).where(
+                WhisperxSegment.episode_id == episode_id
+            )
         )
         if existing_audio:
             logger.info(
-                "Skipping video audio extraction — episode already has an audio asset episode_id={}",
-                episode_id,
+                "Skipping video transcription — audio asset already exists episode_id={}", episode_id
             )
         elif existing_segments:
             logger.info(
-                "Skipping video audio extraction — episode already has {} whisperx segments episode_id={}",
-                existing_segments,
-                episode_id,
+                "Skipping video transcription — {} whisperx segments already exist episode_id={}",
+                existing_segments, episode_id,
+            )
+        elif _transcription_in_flight(episode_id):
+            logger.info(
+                "Skipping video transcription — transcription already in flight episode_id={}", episode_id
             )
         else:
+            logger.info(
+                "Scheduling background audio extraction + transcription for video episode_id={}", episode_id
+            )
+            _set_transcription_in_flight(episode_id, True)
             background_tasks.add_task(
                 _extract_video_audio_background,
                 episode_id=episode_id,
@@ -557,6 +782,7 @@ async def _transcribe_audio_background(
     try:
         parsed, parsed_words = await transcribe_audio_file(path, content_type, progress_cb=_progress_cb)
     except AudioTranscriptionUnavailable as exc:
+        _set_transcription_in_flight(episode_id, False)
         logger.warning("Background transcription unavailable episode_id={} reason={}", episode_id, exc)
         await publish_transcription_event(
             episode_id, "transcription.error",
@@ -564,6 +790,7 @@ async def _transcribe_audio_background(
         )
         return
     except Exception as exc:
+        _set_transcription_in_flight(episode_id, False)
         logger.exception("Background transcription failed episode_id={} error={}", episode_id, exc)
         await publish_transcription_event(
             episode_id, "transcription.error",
@@ -572,6 +799,7 @@ async def _transcribe_audio_background(
         return
 
     if not parsed:
+        _set_transcription_in_flight(episode_id, False)
         logger.warning("Background transcription produced no segments episode_id={}", episode_id)
         await publish_transcription_event(
             episode_id, "transcription.error",
@@ -627,6 +855,7 @@ async def _transcribe_audio_background(
                 )
         await session.commit()
 
+    _set_transcription_in_flight(episode_id, False)
     logger.info(
         "Background transcription saved episode_id={} segments={} words={}",
         episode_id,
@@ -712,6 +941,59 @@ async def _extract_video_audio_background(
     )
 
 
+@router.get("/episodes/{episode_id}/assets", response_model=list[AssetRead])
+async def list_assets(
+    episode_id: str,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+) -> list[AssetRead]:
+    if await _get_owned_episode(session, episode_id, _current_owner_user_id(request)) is None:
+        raise HTTPException(status_code=404, detail="Episode not found")
+    result = await session.execute(
+        select(Asset).where(Asset.episode_id == episode_id).order_by(Asset.created_at)
+    )
+    assets = result.scalars().all()
+    return [
+        AssetRead(
+            id=a.id,
+            asset_type=a.asset_type,
+            filename=a.filename,
+            content_type=a.content_type,
+            has_extracted_text=bool(a.extracted_text),
+        )
+        for a in assets
+    ]
+
+
+@router.delete("/assets/{asset_id}")
+async def delete_asset(
+    asset_id: str,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, str]:
+    result = await session.execute(
+        select(Asset).where(Asset.id == asset_id).options(selectinload(Asset.episode))
+    )
+    asset = result.scalar_one_or_none()
+    if asset is None:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    if asset.episode.owner_user_id != _current_owner_user_id(request):
+        raise HTTPException(status_code=403, detail="Not authorised")
+    # Remove file from disk
+    try:
+        from pathlib import Path as _Path
+        p = _Path(asset.path)
+        if p.exists():
+            p.unlink()
+            logger.info("Deleted asset file path={}", p)
+    except Exception as exc:
+        logger.warning("Could not delete asset file path={} error={}", asset.path, exc)
+    await session.delete(asset)
+    await session.commit()
+    logger.info("Deleted asset asset_id={} episode_id={}", asset_id, asset.episode_id)
+    return {"status": "deleted", "asset_id": asset_id}
+
+
 @router.post("/episodes/{episode_id}/transcript", response_model=TranscriptUploadResult)
 async def upload_transcript(
     episode_id: str,
@@ -747,6 +1029,48 @@ async def upload_transcript(
             )
             parsed = parse_transcript(raw, source_format)
             parsed_words = None
+
+            # Save the raw file to disk as a transcript_source asset so it persists
+            # and the analysis pipeline can send it to the LLM as a file input.
+            import io as _io
+            from starlette.datastructures import Headers as _Headers
+            from fastapi import UploadFile as _UF
+            raw_bytes = raw.encode("utf-8")
+            _ct = file.content_type or "text/plain"
+            pseudo_upload = _UF(
+                filename=file.filename or "transcript.txt",
+                file=_io.BytesIO(raw_bytes),
+                headers=_Headers({"content-type": _ct}),
+            )
+            # Remove any existing transcript_source asset before saving a new one
+            existing_transcript_assets = await session.execute(
+                select(Asset).where(
+                    Asset.episode_id == episode_id,
+                    Asset.asset_type == "transcript_source",
+                )
+            )
+            for old_asset in existing_transcript_assets.scalars().all():
+                try:
+                    Path(old_asset.path).unlink(missing_ok=True)
+                except Exception:
+                    pass
+                await session.delete(old_asset)
+            saved_path, extracted = await save_upload(episode_id, pseudo_upload, "transcript_source")
+            transcript_asset = Asset(
+                episode_id=episode_id,
+                asset_type="transcript_source",
+                filename=file.filename or "transcript.txt",
+                content_type=file.content_type or "text/plain",
+                path=str(saved_path),
+                extracted_text=raw,
+            )
+            session.add(transcript_asset)
+            logger.info(
+                "Transcript source asset saved episode_id={} filename={} path={}",
+                episode_id,
+                file.filename,
+                saved_path,
+            )
     elif content:
         raw = content
         logger.info("Transcript content received episode_id={} source_format={}", episode_id, source_format)
@@ -936,7 +1260,7 @@ async def analyze(
         },
     )
     try:
-        result = await analyze_episode(session, episode_id, payload)
+        result = await analyze_episode(session, episode_id, payload, user_id=_current_owner_user_id(request))
     except ValueError as exc:
         logger.warning("Analysis rejected episode_id={} error={}", episode_id, exc)
         await publish_analysis_event(
@@ -1349,6 +1673,7 @@ async def _episode_read(session: AsyncSession, episode: Episode) -> EpisodeRead:
 
 def _context_read(context: EpisodeContext) -> EpisodeContextRead:
     return EpisodeContextRead(
+        host_name=context.host_name,
         guest_name=context.guest_name,
         guest_role=context.guest_role,
         guest_company=context.guest_company,

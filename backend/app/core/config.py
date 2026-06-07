@@ -47,11 +47,12 @@ class Settings(BaseSettings):
     langfuse_release: str | None = "aurora-prism-mvp"
     langfuse_capture_llm_io: bool = True
     langfuse_max_llm_io_chars: int = 250000
-    transcription_provider: str = "whisper_api"  # "whisper_api" | "whisperx"
+    transcription_provider: str = "whisperx"  # "whisper_api" | "whisperx"
     whisperx_model: str = "base"
     whisperx_device: str = "cpu"
-    whisperx_compute_type: str = "float32"
+    whisperx_compute_type: str = "int8"
     whisperx_language: str = "en"
+    whisperx_batch_size: int = 4
     whisperx_diarize: bool = False
     whisperx_diarize_model: str = "pyannote/speaker-diarization-3.1"
     huggingface_token: str | None = None

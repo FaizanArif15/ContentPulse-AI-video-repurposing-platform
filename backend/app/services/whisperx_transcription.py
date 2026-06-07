@@ -11,6 +11,29 @@ from loguru import logger
 from app.core.config import Settings
 from app.services.transcripts import ParsedSegment
 
+# Messages shown during the transcribe() black-box — cycles every tick
+_TRANSCRIBE_HEARTBEAT_MESSAGES = [
+    "Decoding audio frames…",
+    "Running speech recognition…",
+    "Processing audio segments…",
+    "Detecting language and tokens…",
+    "Transcribing spoken words…",
+    "Analysing acoustic patterns…",
+    "Mapping words to timestamps…",
+    "Almost through the audio…",
+]
+
+_ALIGN_HEARTBEAT_MESSAGES = [
+    "Aligning words to audio…",
+    "Computing word boundaries…",
+    "Matching phonemes to timeline…",
+    "Refining segment timestamps…",
+    "Building word-level index…",
+    "Synchronising transcript…",
+    "Finalising alignments…",
+    "Almost done aligning…",
+]
+
 
 class WhisperXUnavailable(RuntimeError):
     """Raised when whisperx is not installed."""
@@ -72,6 +95,24 @@ def _get_diarization_model(model_name: str, token: str, device: str) -> Any:
         return _diarization_model[key]
 
 
+def preload_whisperx_model(settings: Settings) -> None:
+    """Load and cache the WhisperX ASR + alignment models at startup."""
+    try:
+        import whisperx  # noqa: F401
+    except ImportError:
+        logger.warning("WhisperX not installed — skipping model preload")
+        return
+
+    if settings.transcription_provider != "whisperx":
+        return
+
+    language = settings.whisperx_language.strip() or None
+    _get_transcription_model(settings.whisperx_model, settings.whisperx_device, settings.whisperx_compute_type, language)
+    # Preload alignment model only if language is pinned (not auto-detect)
+    if language:
+        _get_align_model(language, settings.whisperx_device)
+
+
 def _run_whisperx(
     path: Path,
     settings: Settings,
@@ -95,30 +136,42 @@ def _run_whisperx(
     device = settings.whisperx_device
     compute_type = settings.whisperx_compute_type
     model_name = settings.whisperx_model
+    batch_size = settings.whisperx_batch_size
     language = settings.whisperx_language.strip() or None
 
     logger.info(
-        "WhisperX transcribing path={} model={} device={} compute_type={} language={}",
+        "WhisperX transcribing path={} model={} device={} compute_type={} language={} batch_size={}",
         path,
         model_name,
         device,
         compute_type,
         language or "auto",
+        batch_size,
     )
 
     # Step 1: transcribe
     _step("Loading transcription model", 10)
     model = _get_transcription_model(model_name, device, compute_type, language)
-    _step("Transcribing audio", 20)
+    _step("Transcribing audio — this may take a few minutes", 20)
     audio = whisperx.load_audio(str(path))
-    result = model.transcribe(audio, batch_size=16, language=language)
+    # Signal the async heartbeat ticker to start (set by transcribe_with_whisperx)
+    if progress_cb:
+        progress_cb("__transcribe_start__", 20)
+    result = model.transcribe(audio, batch_size=batch_size, language=language)
+    # Signal ticker to stop
+    if progress_cb:
+        progress_cb("__transcribe_done__", 44)
     detected_language = result.get("language", language or "en")
     logger.info("WhisperX transcription done segment_count={} language={}", len(result["segments"]), detected_language)
 
     # Step 2: word-level alignment
-    _step("Aligning words", 45)
+    _step("Aligning words — building word-level timestamps", 45)
     align_model, align_metadata = _get_align_model(detected_language, device)
+    if progress_cb:
+        progress_cb("__align_start__", 45)
     result = whisperx.align(result["segments"], align_model, align_metadata, audio, device)
+    if progress_cb:
+        progress_cb("__align_done__", 79)
     total_words_after_align = sum(len(s.get("words", [])) for s in result["segments"])
     logger.info(
         "WhisperX word alignment done aligned_segments={} total_words={}",
@@ -129,7 +182,7 @@ def _run_whisperx(
     # Step 3: optional speaker diarization
     if settings.whisperx_diarize and settings.huggingface_token:
         from whisperx.diarize import assign_word_speakers
-        _step("Identifying speakers", 65)
+        _step("Identifying speakers — diarization running", 65)
         logger.info("WhisperX diarizing with pyannote model={}", settings.whisperx_diarize_model)
         diarize_model = _get_diarization_model(
             settings.whisperx_diarize_model, settings.huggingface_token, device
@@ -140,7 +193,7 @@ def _run_whisperx(
     elif settings.whisperx_diarize:
         logger.warning("WhisperX diarization requested but HUGGINGFACE_TOKEN not set; skipping")
 
-    _step("Building output", 78)
+    _step("Formatting segments and words", 80)
     return _build_output(result["segments"])
 
 
@@ -242,9 +295,83 @@ async def transcribe_with_whisperx(
     settings: Settings,
     progress_cb: "Callable[[str, int], None] | None" = None,
 ) -> tuple[list[ParsedSegment], list[ParsedWord]]:
-    """Async wrapper — runs blocking WhisperX work in a thread pool."""
+    """Async wrapper — runs blocking WhisperX work in a thread pool.
+
+    Runs a synthetic heartbeat during the model.transcribe() black-box so the
+    progress bar visibly advances (21%→44%) instead of stalling for minutes.
+    """
     from collections.abc import Callable  # noqa: F401 — type hint only
-    segments, words = await asyncio.to_thread(_run_whisperx, path, settings, progress_cb)
+
+    transcribe_started = asyncio.Event()
+    transcribe_done   = asyncio.Event()
+    align_started     = asyncio.Event()
+    align_done        = asyncio.Event()
+
+    original_cb = progress_cb
+
+    def _wrapped_cb(step: str, pct: int) -> None:
+        if step == "__transcribe_start__":
+            transcribe_started.set(); return
+        if step == "__transcribe_done__":
+            transcribe_done.set(); return
+        if step == "__align_start__":
+            align_started.set(); return
+        if step == "__align_done__":
+            align_done.set(); return
+        if original_cb:
+            original_cb(step, pct)
+
+    async def _ticker(
+        started: asyncio.Event,
+        done: asyncio.Event,
+        messages: list[str],
+        pct_start: int,
+        pct_end: int,
+        tick_interval: int = 10,
+    ) -> None:
+        """Generic progress ticker — fires every tick_interval seconds between pct_start and pct_end."""
+        try:
+            await asyncio.wait_for(started.wait(), timeout=300)
+        except asyncio.TimeoutError:
+            return
+        pct = pct_start + 1
+        idx = 0
+        n_ticks = max(1, (pct_end - pct_start) // tick_interval * tick_interval)
+        pct_step = max(1, (pct_end - pct_start) // n_ticks)
+        while not done.is_set() and pct < pct_end:
+            msg = messages[idx % len(messages)]
+            if original_cb:
+                original_cb(msg, pct)
+            logger.debug("WhisperX ticker pct={} msg={}", pct, msg)
+            pct = min(pct_end - 1, pct + pct_step)
+            idx += 1
+            try:
+                await asyncio.wait_for(done.wait(), timeout=tick_interval)
+                break
+            except asyncio.TimeoutError:
+                continue
+
+    transcribe_ticker = asyncio.create_task(_ticker(
+        transcribe_started, transcribe_done,
+        _TRANSCRIBE_HEARTBEAT_MESSAGES, 20, 44, tick_interval=8,
+    ))
+    align_ticker = asyncio.create_task(_ticker(
+        align_started, align_done,
+        _ALIGN_HEARTBEAT_MESSAGES, 45, 79, tick_interval=10,
+    ))
+
+    try:
+        segments, words = await asyncio.to_thread(_run_whisperx, path, settings, _wrapped_cb)
+    finally:
+        transcribe_done.set()
+        align_done.set()
+        for t in (transcribe_ticker, align_ticker):
+            t.cancel()
+            try:
+                await t
+            except asyncio.CancelledError:
+                pass
+
     logger.info(
         "WhisperX complete path={} segments={} words={}",
         path,

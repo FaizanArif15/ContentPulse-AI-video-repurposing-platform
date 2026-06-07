@@ -7,6 +7,86 @@ For backend endpoint contracts, see [API_REFERENCE.md](API_REFERENCE.md).
 For PostgreSQL table details, see [DATABASE_TABLES.md](DATABASE_TABLES.md).
 For a visual schema diagram, see [DATABASE_ERD.html](DATABASE_ERD.html).
 
+## Local Development Prerequisites
+
+Before running the backend or frontend locally (without Docker), install the following tools.
+
+### Python 3.12 + uv
+
+The backend requires **Python 3.12** exactly (`>=3.12,<3.13`). `uv` manages the virtualenv and dependencies.
+
+**macOS / Linux:**
+```bash
+# Install uv (installs Python automatically if needed)
+curl -LsSf https://astral.sh/uv/install.sh | sh
+source $HOME/.local/bin/env   # or restart your shell
+
+# uv will download and pin Python 3.12 automatically on first `uv sync`
+```
+
+**Windows (PowerShell):**
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+### Node.js 18+ and npm
+
+The frontend requires Node.js 18 or later.
+
+**macOS (Homebrew):**
+```bash
+brew install node
+```
+
+**Linux:**
+```bash
+# Using NodeSource (replace 20 with your preferred LTS version)
+curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+sudo apt-get install -y nodejs
+```
+
+**Windows:** Download the LTS installer from https://nodejs.org
+
+Verify:
+```bash
+node --version   # should be v18+
+npm --version
+```
+
+### FFmpeg
+
+FFmpeg is required for clip rendering and silence detection.
+
+**macOS:**
+```bash
+brew install ffmpeg
+```
+
+**Linux (Debian/Ubuntu):**
+```bash
+sudo apt-get update && sudo apt-get install -y ffmpeg
+```
+
+**Windows:** Download a build from https://ffmpeg.org/download.html and add the `bin/` folder to your `PATH`.
+
+Verify:
+```bash
+ffmpeg -version
+```
+
+### PostgreSQL (via Docker — easiest option)
+
+The local workflow keeps Postgres in Docker so you don't need a native install:
+
+```bash
+docker compose up -d postgres
+# Postgres is now available at localhost:55433
+```
+
+If you prefer a native Postgres 15+ install, create a database and user matching the `DATABASE_URL` in your `.env`.
+
+---
+
 ## Run With Docker
 
 ```bash
