@@ -134,6 +134,59 @@ function StatusPill({ status }: { status: string }) {
   return <span className={`status-pill ${map[status] ?? "pill-default"}`}>{status}</span>;
 }
 
+type FilePickerProps = {
+  id: string;
+  accept: string;
+  ariaLabel: string;
+  selectedText: string;
+  emptyText: string;
+  actionText: string;
+  multiple?: boolean;
+  onFilesSelected: (files: FileList | null) => void;
+};
+
+function FilePicker({
+  id,
+  accept,
+  ariaLabel,
+  selectedText,
+  emptyText,
+  actionText,
+  multiple,
+  onFilesSelected
+}: FilePickerProps) {
+  const hasSelection = Boolean(selectedText);
+
+  return (
+    <div className={`file-picker ${hasSelection ? "has-selection" : ""}`}>
+      <input
+        id={id}
+        className="file-picker-input"
+        type="file"
+        accept={accept}
+        aria-label={ariaLabel}
+        multiple={multiple}
+        onChange={(e) => onFilesSelected(e.currentTarget.files)}
+      />
+      <label className="file-picker-label" htmlFor={id}>
+        <span className="file-picker-icon">
+          <Upload size={16} />
+        </span>
+        <span className="file-picker-copy">
+          <span>{hasSelection ? selectedText : emptyText}</span>
+          <small>{actionText}</small>
+        </span>
+      </label>
+    </div>
+  );
+}
+
+function documentSelectionLabel(files: File[]) {
+  if (files.length === 0) return "";
+  if (files.length === 1) return files[0].name;
+  return `${files.length} documents selected`;
+}
+
 export function EpisodeWorkspace({
   selectedEpisode,
   selectedEpisodeId,
@@ -884,11 +937,15 @@ export function EpisodeWorkspace({
                   <Mic2 size={20} />
                 </div>
                 <strong>Audio</strong>
-                <input
-                  key={`${selectedEpisodeId}-audio`}
-                  type="file"
+                <FilePicker
+                  id={`${selectedEpisodeId}-audio-file`}
+                  key={`${selectedEpisodeId}-audio-${audioAssetFile?.name ?? "empty"}`}
                   accept="audio/*"
-                  onChange={(e) => setAudioAssetFile(e.currentTarget.files?.[0] ?? null)}
+                  ariaLabel="Audio file"
+                  selectedText={audioAssetFile?.name ?? ""}
+                  emptyText="No audio selected"
+                  actionText="Browse audio file"
+                  onFilesSelected={(files) => setAudioAssetFile(files?.[0] ?? null)}
                 />
                 <button type="submit" disabled={!audioAssetFile || !selectedEpisodeId || Boolean(busy)}>
                   <Mic2 size={15} />
@@ -921,11 +978,15 @@ export function EpisodeWorkspace({
                   <FileVideo size={20} />
                 </div>
                 <strong>Video</strong>
-                <input
-                  key={`${selectedEpisodeId}-video`}
-                  type="file"
+                <FilePicker
+                  id={`${selectedEpisodeId}-video-file`}
+                  key={`${selectedEpisodeId}-video-${videoAssetFile?.name ?? "empty"}`}
                   accept="video/*"
-                  onChange={(e) => setVideoAssetFile(e.currentTarget.files?.[0] ?? null)}
+                  ariaLabel="Video file"
+                  selectedText={videoAssetFile?.name ?? ""}
+                  emptyText="No video selected"
+                  actionText="Browse video file"
+                  onFilesSelected={(files) => setVideoAssetFile(files?.[0] ?? null)}
                 />
                 <button type="submit" disabled={!videoAssetFile || !selectedEpisodeId || Boolean(busy)}>
                   <FileVideo size={15} />
@@ -962,12 +1023,16 @@ export function EpisodeWorkspace({
               <span>Documents</span>
             </div>
             <div className="upload-row">
-              <input
+              <FilePicker
+                id={`${selectedEpisodeId}-documents-file`}
                 key={`${selectedEpisodeId}-documents-${documentInputKey}`}
-                type="file"
                 multiple
                 accept={DOCUMENT_ACCEPT}
-                onChange={(e) => setDocumentFiles(Array.from(e.currentTarget.files ?? []))}
+                ariaLabel="Document files"
+                selectedText={documentSelectionLabel(documentFiles)}
+                emptyText="No documents selected"
+                actionText="Browse PDF, DOCX, TXT, CSV, VTT, or SRT"
+                onFilesSelected={(files) => setDocumentFiles(Array.from(files ?? []))}
               />
               <button type="submit" disabled={!canUploadDocuments}>
                 <FileText size={16} />
@@ -997,13 +1062,17 @@ export function EpisodeWorkspace({
                 placeholder="Paste timestamped transcript"
               />
             </label>
-            <input
-              key={`${selectedEpisodeId}-transcript`}
-              type="file"
+            <FilePicker
+              id={`${selectedEpisodeId}-transcript-file`}
+              key={`${selectedEpisodeId}-transcript-${transcriptFile?.name ?? "empty"}`}
               accept={TRANSCRIPT_ACCEPT}
-              onChange={(e) => setTranscriptFile(e.currentTarget.files?.[0] ?? null)}
+              ariaLabel="Transcript file"
+              selectedText={transcriptFile?.name ?? ""}
+              emptyText="No transcript file selected"
+              actionText="Browse transcript file"
+              onFilesSelected={(files) => setTranscriptFile(files?.[0] ?? null)}
             />
-            {transcriptFile && <p className="upload-hint">Transcript file selected — will be parsed for timestamps.</p>}
+            {transcriptFile && <p className="upload-hint">Transcript file selected - will be parsed for timestamps.</p>}
             <button type="submit" disabled={!canUploadTranscript}>
               <Upload size={16} />
               Parse Transcript
