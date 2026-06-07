@@ -235,11 +235,12 @@ export default function App() {
     startTranscriptionEventStream(selectedEpisode.id, assetType);
   }, [selectedEpisode?.id, selectedEpisode?.transcription_status]);
 
+  // Re-populate episode title/details form when the selected episode changes.
   useEffect(() => {
     if (!selectedEpisode) {
       setEpisodeDetailsForm({ title: "", recording_date: "" });
       setEpisodeTitleForm("");
-      setContextForm(emptyContext);
+      setEpisodeDetailsMessage("");
       return;
     }
     setEpisodeDetailsForm({
@@ -247,6 +248,15 @@ export default function App() {
       recording_date: selectedEpisode.recording_date ?? ""
     });
     setEpisodeTitleForm(selectedEpisode.title);
+    setEpisodeDetailsMessage("");
+  }, [selectedEpisode?.id, selectedEpisode?.title, selectedEpisode?.recording_date]);
+
+  // Re-populate context form only when the episode ID changes (not on every data refresh).
+  useEffect(() => {
+    if (!selectedEpisode) {
+      setContextForm(emptyContext);
+      return;
+    }
     setContextForm({
       host_name: selectedEpisode.context?.host_name ?? "",
       guest_name: selectedEpisode.context?.guest_name ?? "",
@@ -256,8 +266,7 @@ export default function App() {
       hot_topic: selectedEpisode.context?.hot_topic ?? "",
       episode_plan: selectedEpisode.context?.episode_plan ?? ""
     });
-    setEpisodeDetailsMessage("");
-  }, [selectedEpisode]);
+  }, [selectedEpisode?.id]);
   const selectedClip = useMemo(
     () => clips.find((clip) => clip.id === selectedClipId) ?? clips[0],
     [clips, selectedClipId]
@@ -925,8 +934,7 @@ export default function App() {
     }
   }
 
-  function saveContext(event: FormEvent) {
-    event.preventDefault();
+  function saveContext() {
     if (!selectedEpisodeId) return;
     const title = episodeTitleForm.trim() || "Untitled episode";
     run(
@@ -954,10 +962,10 @@ export default function App() {
     form.append("source_format", file ? file.name.split(".").pop() ?? "txt" : "txt");
     setTranscriptUploadState("uploading");
     run("Transcript", () => api.uploadTranscript(selectedEpisodeId, form), async () => {
+      await Promise.all([loadEpisodes(), loadAssets()]);
       setTranscriptFile(null);
       setTranscriptText("");
-      setTranscriptUploadState("done");
-      await Promise.all([loadEpisodes(), loadAssets()]);
+      setTranscriptUploadState("idle");
     });
   }
 

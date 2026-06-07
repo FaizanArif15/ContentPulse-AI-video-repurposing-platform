@@ -90,7 +90,7 @@ type EpisodeWorkspaceProps = {
   keywordError: string;
   openEpisodeDetails: () => void;
   exportEpisode: () => void;
-  saveContext: (event: FormEvent<HTMLFormElement>) => void;
+  saveContext: () => void;
   uploadAsset: (event: FormEvent<HTMLFormElement>, assetType: "audio" | "video") => void;
   uploadDocuments: (event: FormEvent<HTMLFormElement>) => void;
   uploadTranscript: (event: FormEvent<HTMLFormElement>) => void;
@@ -894,7 +894,7 @@ export function EpisodeWorkspace({
             <h2>Episode Setup</h2>
           </div>
 
-          <form id="context-form" className="stack" onSubmit={saveContext}>
+          <div className="stack">
             <p className="setup-hint">The PRISM Agent uses this to personalise clip selection, captions, and hashtags for your audience.</p>
             <div className="two-col">
               <label>
@@ -948,7 +948,7 @@ export function EpisodeWorkspace({
                 rows={2}
               />
             </label>
-          </form>
+          </div>
 
           {/* Assets */}
           <div className="setup-block">
@@ -1280,10 +1280,10 @@ export function EpisodeWorkspace({
 
           {/* Save context — at the very bottom after all uploads */}
           <button
-            type="submit"
-            form="context-form"
+            type="button"
             className="setup-save-btn"
             disabled={!selectedEpisodeId || Boolean(busy)}
+            onClick={() => saveContext()}
           >
             <CheckCircle2 size={15} />
             Save context
