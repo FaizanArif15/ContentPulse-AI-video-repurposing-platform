@@ -12,4 +12,5 @@ storage/exports/
 *.pyc
 *.log
 Podcast Automation Assets/
+podcast_automation_assets/
 storage/
