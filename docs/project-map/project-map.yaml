@@ -1,0 +1,1744 @@
+schemaVersion: "1.0.0"
+generatedAt: "2026-06-08T20:06:24Z"
+project:
+  name: "AURORA PRISM"
+  description: "FastAPI, React, and PostgreSQL MVP for podcast output discovery, clip recommendation, rendering, and editor/social handoff exports."
+  type: "full-stack web application"
+  primaryLanguage: "Python and TypeScript"
+  frameworks:
+    - "FastAPI"
+    - "SQLAlchemy async ORM"
+    - "Alembic"
+    - "React"
+    - "Vite"
+    - "Vitest"
+    - "LangGraph"
+    - "WhisperX"
+    - "Langfuse"
+    - "Docker Compose"
+  packageManagers:
+    - "uv"
+    - "npm"
+    - "Docker Compose"
+  importantCommands:
+    install: "cd backend && uv sync; cd ../frontend && npm install"
+    dev: "docker compose up --build"
+    build: "cd frontend && npm run build; docker compose build"
+    test: "cd backend && uv run pytest; cd ../frontend && npm test"
+    lint: "unknown - backend has Ruff config but no configured lint command was detected"
+    format: "unknown - no configured format command was detected"
+map:
+  nodes:
+    -
+      id: "project-root"
+      label: "Project Root"
+      type: "root"
+      path: "."
+      importance: "critical"
+      group: "unknown"
+      plain:
+        summary: "The whole AURORA PRISM application."
+        whatItDoes: "Combines the backend API, frontend UI, database migrations, Docker setup, demo/reference docs, and project map docs."
+        input: "Developer commands, browser requests, uploads, transcripts, settings, and tests enter here."
+        process: "Local Docker or separate backend/frontend commands start the app and connect it to Postgres and optional observability."
+        output: "A working podcast output discovery app plus docs and tests."
+        whenToEdit: "Edit root-level files for cross-project docs, Docker wiring, environment examples, or shared setup."
+      developer:
+        summary: "Repository root for a FastAPI backend and Vite React frontend."
+        responsibilities:
+          - "Coordinate backend, frontend, database, Docker, docs, and test entry points."
+          - "Keep README as a short human entry point and AGENTS.md/project-map as deeper orientation."
+        exports: []
+        imports: []
+        dependencies:
+          - "backend"
+          - "frontend"
+          - "docker-compose.yml"
+          - ".env.example"
+          - "docs/project-map"
+        sideEffects:
+          - "Local runs may create storage uploads, exports, logs, and model caches outside the source map."
+        runtimeBehavior: "Docker Compose starts postgres, backend, frontend, and optional Langfuse services."
+        errorHandling: "Root-level failures are usually configuration, port, dependency, or missing environment issues."
+        securityNotes:
+          - "Do not commit real .env secrets."
+          - "Use .env.example for documented settings only."
+        performanceNotes:
+          - "Large media files and ML model caches should not be treated as source."
+        testingNotes:
+          - "Run backend and frontend suites after behavior changes."
+    -
+      id: "backend"
+      label: "Backend Application"
+      type: "directory"
+      path: "backend"
+      importance: "critical"
+      group: "backend"
+      plain:
+        summary: "Server-side API and processing engine."
+        whatItDoes: "Receives UI requests, owns authentication, stores data, analyzes transcripts, renders clips, and creates export packs."
+        input: "HTTP API calls, uploaded files, background tasks, database rows, and environment settings."
+        process: "FastAPI routes call services, SQLAlchemy models, and external tools/providers."
+        output: "JSON API responses, server-sent events, rendered files, export packs, and database updates."
+        whenToEdit: "Edit when changing API behavior, analysis logic, auth, storage, rendering, or backend tests."
+      developer:
+        summary: "Python 3.12 backend using FastAPI, SQLAlchemy async ORM, Alembic, LangGraph, WhisperX, FFmpeg, and provider-backed LLM clients."
+        responsibilities:
+          - "Expose /api endpoints."
+          - "Persist app state in PostgreSQL."
+          - "Coordinate background transcription and media processing."
+          - "Run provider-backed section analysis and export generation."
+        exports:
+          - "app.main:app"
+        imports: []
+        dependencies:
+          - "backend/pyproject.toml"
+          - "backend/app"
+          - "backend/alembic"
+          - "backend/tests"
+        sideEffects:
+          - "Writes uploads, generated media, exports, and optional logs under STORAGE_ROOT."
+        runtimeBehavior: "Uvicorn imports app.main:app; Docker runs Alembic upgrade before serving."
+        errorHandling: "Route handlers convert many domain errors into HTTP 400/401/403/404 responses."
+        securityNotes:
+          - "Authentication is enabled by default and scoped by owner_user_id."
+          - "Secrets are loaded from .env via pydantic-settings."
+        performanceNotes:
+          - "WhisperX, FFmpeg, and LLM calls can be slow or resource-heavy."
+          - "LLM section fan-out is bounded by LLM_ANALYSIS_PARALLELISM."
+        testingNotes:
+          - "Run with cd backend && uv run pytest."
+    -
+      id: "frontend"
+      label: "Frontend Application"
+      type: "directory"
+      path: "frontend"
+      importance: "critical"
+      group: "frontend"
+      plain:
+        summary: "Browser interface for operators."
+        whatItDoes: "Lets users log in, create episodes, upload media/transcripts/documents, request analysis, review outputs, render clips, and export packs."
+        input: "User interactions, browser storage, selected files, API responses, and SSE events."
+        process: "React components keep workflow state and call the backend through a typed API wrapper."
+        output: "A Vite-served single-page app."
+        whenToEdit: "Edit when changing user workflows, presentation, API calls, or frontend tests."
+      developer:
+        summary: "React 19 + TypeScript + Vite SPA with Vitest tests and lucide-react icons."
+        responsibilities:
+          - "Render dashboard and episode workspace."
+          - "Maintain auth/session state in localStorage."
+          - "Connect to /api through Vite proxy or VITE_API_BASE."
+        exports: []
+        imports: []
+        dependencies:
+          - "frontend/package.json"
+          - "frontend/src/App.tsx"
+          - "frontend/src/lib/api.ts"
+        sideEffects:
+          - "Writes auth session to browser localStorage."
+          - "Uses browser history paths for /app and /auth routes."
+        runtimeBehavior: "npm run dev starts Vite on port 6173 by default."
+        errorHandling: "ApiError wraps non-2xx backend responses and App.tsx surfaces user-facing messages."
+        securityNotes:
+          - "Bearer tokens are stored in localStorage."
+          - "SSE/download URLs append token query parameters where browser APIs do not support headers."
+        performanceNotes:
+          - "App.tsx is a large state owner; use focused memoization when adding expensive derived state."
+        testingNotes:
+          - "Run with cd frontend && npm test; use npm run build for TypeScript/build validation."
+    -
+      id: "docker-compose"
+      label: "Docker Compose Stack"
+      type: "config"
+      path: "docker-compose.yml"
+      importance: "high"
+      group: "tooling"
+      plain:
+        summary: "Local multi-service runtime."
+        whatItDoes: "Starts PostgreSQL, backend, frontend, and optional Langfuse infrastructure."
+        input: "Environment variables, Docker images, source mounts, and ports."
+        process: "Builds local Dockerfiles and wires services together on an internal network."
+        output: "Frontend at localhost:6173 and backend health at localhost:8100/api/health."
+        whenToEdit: "Edit when ports, volumes, service dependencies, or local observability change."
+      developer:
+        summary: "Defines postgres, backend, frontend, and optional langfuse profile services."
+        responsibilities:
+          - "Provide local Postgres on host port 55433."
+          - "Expose backend host port 8100 and frontend host port 6173."
+          - "Mount .env, storage, and demo assets into the backend container."
+        exports: []
+        imports: []
+        dependencies:
+          - "backend/Dockerfile"
+          - "frontend/Dockerfile"
+          - ".env.example"
+        sideEffects:
+          - "Creates named Docker volumes for database and Langfuse services."
+        runtimeBehavior: "The backend service runs Alembic upgrade then Uvicorn; the frontend service runs Vite."
+        errorHandling: "Most failures are healthcheck, build, missing .env, or port conflict issues."
+        securityNotes:
+          - "Local database and Langfuse defaults are development-only values."
+        performanceNotes:
+          - "WhisperX and FFmpeg run inside the backend container and can consume CPU/memory."
+        testingNotes:
+          - "Use docker compose up --build for an integrated smoke run."
+    -
+      id: "backend-main"
+      label: "FastAPI App Entry Point"
+      type: "file"
+      path: "backend/app/main.py"
+      importance: "critical"
+      group: "backend"
+      plain:
+        summary: "Starts and protects the API."
+        whatItDoes: "Creates the FastAPI app, attaches CORS, includes routes, enforces auth for private API paths, logs requests, and runs startup/shutdown hooks."
+        input: "Incoming HTTP requests and application settings."
+        process: "Requests pass through auth and logging middleware before reaching API routes."
+        output: "Authenticated API responses and structured logs."
+        whenToEdit: "Edit when changing global middleware, CORS, startup behavior, or route mounting."
+      developer:
+        summary: "FastAPI app module with lifespan, auth middleware, request logging middleware, and router inclusion."
+        responsibilities:
+          - "Reset stale media analysis state on startup."
+          - "Optionally preload WhisperX model."
+          - "Flush Langfuse on shutdown."
+          - "Authenticate non-public /api requests."
+        exports:
+          - "app"
+        imports:
+          - "app.api.routes.router"
+          - "app.core.config.get_settings"
+          - "app.services.auth"
+          - "app.services.observability"
+        dependencies:
+          - "backend/app/api/routes.py"
+          - "backend/app/core/config.py"
+          - "backend/app/db/session.py"
+        sideEffects:
+          - "Updates stale media_analysis_status rows on startup."
+          - "Creates settings-dependent storage directories through get_settings."
+        runtimeBehavior: "Imported by uvicorn as app.main:app."
+        errorHandling: "Auth middleware returns 401 JSON for AuthError; request middleware logs exceptions and re-raises."
+        securityNotes:
+          - "Public paths are /api/health, /api/auth/login, and /api/auth/signup."
+        performanceNotes:
+          - "Startup can preload WhisperX when transcription_provider is whisperx."
+        testingNotes:
+          - "Auth and ownership behavior is covered by backend auth/ownership tests."
+    -
+      id: "backend-routes"
+      label: "API Routes"
+      type: "api"
+      path: "backend/app/api/routes.py"
+      importance: "critical"
+      group: "backend"
+      plain:
+        summary: "The backend HTTP contract."
+        whatItDoes: "Defines endpoints for health, auth, profiles, episodes, assets, transcripts, analysis, events, clips, rendering, exports, downloads, and stats."
+        input: "HTTP requests from the frontend or API clients."
+        process: "Validates ownership and payloads, calls services, persists database updates, schedules background work, and returns response models."
+        output: "JSON responses, SSE streams, files, database rows, and background jobs."
+        whenToEdit: "Edit when adding or changing API endpoints or request/response behavior."
+      developer:
+        summary: "Single APIRouter containing the app's current API surface."
+        responsibilities:
+          - "Bridge FastAPI requests to SQLAlchemy sessions and service functions."
+          - "Enforce owner scoping for episode and clip resources."
+          - "Schedule WhisperX transcription and video audio extraction background tasks."
+          - "Stream analysis/transcription events as SSE."
+        exports:
+          - "router"
+        imports:
+          - "app.models"
+          - "app.schemas.api"
+          - "app.services.analysis"
+          - "app.services.rendering"
+          - "app.services.exports"
+          - "app.services.auth"
+        dependencies:
+          - "backend/app/db/session.py"
+          - "backend/app/models/entities.py"
+          - "backend/app/schemas/api.py"
+          - "backend/app/services/*"
+        sideEffects:
+          - "Creates, updates, and deletes database records."
+          - "Writes uploaded files through assets service."
+          - "Starts background transcription/extraction tasks."
+        runtimeBehavior: "Mounted under settings.api_v1_prefix, currently /api."
+        errorHandling: "Raises HTTPException for invalid ownership, missing resources, bad payloads, render preconditions, and analysis failures."
+        securityNotes:
+          - "Every non-public route relies on auth middleware and route-level owner checks."
+          - "Download/stream endpoints validate ownership before returning FileResponse."
+        performanceNotes:
+          - "Large uploads and transcription work can be long-running."
+          - "Render waits up to 60 seconds for media boundary refinement."
+        testingNotes:
+          - "Profile, auth, ownership, transcript, rendering, and analysis event tests exercise this module."
+    -
+      id: "backend-config"
+      label: "Settings and Environment"
+      type: "config"
+      path: "backend/app/core/config.py"
+      importance: "critical"
+      group: "config"
+      plain:
+        summary: "Central runtime settings."
+        whatItDoes: "Loads database URLs, auth settings, AI provider settings, WhisperX options, Langfuse options, YouTube settings, logging, and storage paths."
+        input: ".env files, Docker environment, and default values."
+        process: "Normalizes provider names, paths, logging levels, timeouts, and limits."
+        output: "A cached Settings object used across the backend."
+        whenToEdit: "Edit when adding or changing environment variables or global settings."
+      developer:
+        summary: "Pydantic Settings model using root and backend .env files with aliases for Azure/OpenAI variables."
+        responsibilities:
+          - "Resolve storage directories."
+          - "Normalize AI provider and operational limits."
+          - "Expose provider convenience properties."
+        exports:
+          - "Settings"
+          - "get_settings"
+          - "PROJECT_ROOT"
+          - "BACKEND_ROOT"
+        imports:
+          - "pydantic-settings"
+          - "pydantic"
+          - "pathlib"
+        dependencies:
+          - ".env.example"
+        sideEffects:
+          - "get_settings creates uploads and exports directories."
+        runtimeBehavior: "Cached by functools.lru_cache."
+        errorHandling: "Pydantic validation errors can fail app startup if incompatible env values are provided."
+        securityNotes:
+          - "AUTH_SESSION_SECRET must be changed outside local-only environments."
+          - "Provider API keys are environment secrets and should never enter docs or tests."
+        performanceNotes:
+          - "Settings normalize max concurrency and timeout values to bounded ranges."
+        testingNotes:
+          - "Provider resolution is tested by backend/tests/test_ai_clients.py."
+    -
+      id: "backend-data"
+      label: "Database Models, Sessions, and Migrations"
+      type: "database"
+      path: "backend/app/models/entities.py"
+      importance: "critical"
+      group: "data"
+      plain:
+        summary: "Application data shape and database access."
+        whatItDoes: "Defines users, show profiles, episodes, context, uploaded assets, transcripts, WhisperX segments, words, clips, metadata, rendered clips, export packs, sessions, and migrations."
+        input: "Database URL, ORM operations, and migration commands."
+        process: "SQLAlchemy maps Python classes to Postgres tables; session helpers provide request sessions; Alembic applies schema changes."
+        output: "Persistent database rows and schema migrations."
+        whenToEdit: "Edit when changing persistent data; update migrations, API schemas, frontend types, and database docs too."
+      developer:
+        summary: "SQLAlchemy 2.0 declarative models, async engine/session factory, and Alembic migration history."
+        responsibilities:
+          - "Represent persisted domain entities."
+          - "Define owner relationships and cascades."
+          - "Create AsyncSessionLocal and FastAPI get_session dependency."
+          - "Maintain Alembic schema versions."
+        exports:
+          - "User"
+          - "Episode"
+          - "Asset"
+          - "WhisperxSegment"
+          - "TranscriptSegment"
+          - "TranscriptWord"
+          - "ClipCandidate"
+          - "RenderedClip"
+          - "ExportPack"
+          - "get_session"
+          - "AsyncSessionLocal"
+        imports:
+          - "sqlalchemy"
+          - "sqlalchemy.ext.asyncio"
+          - "app.core.config"
+        dependencies:
+          - "backend/app/db/session.py"
+          - "backend/app/db/base.py"
+          - "backend/alembic"
+          - "backend/alembic.ini"
+        sideEffects:
+          - "Database writes happen through route/service transactions."
+          - "Alembic migrations can alter or remove persisted data."
+        runtimeBehavior: "Routes receive AsyncSession through Depends(get_session); Docker backend runs alembic upgrade head before serving."
+        errorHandling: "Database constraint and migration errors surface through transactions or startup failure."
+        securityNotes:
+          - "Episode.owner_user_id is central to ownership scoping."
+          - "Review destructive migrations carefully."
+        performanceNotes:
+          - "Large transcript and clip tables may require careful query/index review as usage grows."
+        testingNotes:
+          - "Ownership, transcripts, rendering, and analysis tests rely on these models."
+    -
+      id: "backend-schemas"
+      label: "API Schemas"
+      type: "file"
+      path: "backend/app/schemas/api.py"
+      importance: "high"
+      group: "backend"
+      plain:
+        summary: "Request and response shapes."
+        whatItDoes: "Defines the data sent to and from the backend API."
+        input: "HTTP request bodies and ORM/service data."
+        process: "Pydantic validates and serializes the API contract."
+        output: "Typed JSON payloads for the frontend and tests."
+        whenToEdit: "Edit when API fields or validation rules change; update frontend types too."
+      developer:
+        summary: "Pydantic models for auth, episodes, contexts, show profiles, analysis sections, clips, renders, transcripts, exports, providers, and dashboard stats."
+        responsibilities:
+          - "Validate API inputs."
+          - "Serialize route responses."
+          - "Define default analysis section settings and clip statuses."
+        exports:
+          - "EpisodeRead"
+          - "AnalysisRequest"
+          - "ClipRead"
+          - "RenderRequest"
+          - "DashboardStatsRead"
+        imports:
+          - "pydantic"
+        dependencies:
+          - "frontend/src/types.ts"
+        sideEffects: []
+        runtimeBehavior: "Used directly in FastAPI response_model and request body validation."
+        errorHandling: "Validation errors are formatted by frontend/src/lib/api.ts."
+        securityNotes:
+          - "Do not expose password hashes or provider secrets through response models."
+        performanceNotes: []
+        testingNotes:
+          - "Frontend and backend tests assume these contract fields."
+    -
+      id: "service-auth"
+      label: "Auth Service"
+      type: "service"
+      path: "backend/app/services/auth.py"
+      importance: "critical"
+      group: "backend"
+      plain:
+        summary: "Login session helper."
+        whatItDoes: "Hashes passwords, verifies credentials, signs access tokens, validates requests, and tracks revoked tokens in memory."
+        input: "User credentials, tokens, request headers, or token query strings."
+        process: "Normalizes usernames, checks password hashes, signs/verifies bearer tokens, and rejects revoked/expired tokens."
+        output: "Authenticated user identity or an auth error."
+        whenToEdit: "Edit when changing login, token format, password handling, or auth policy."
+      developer:
+        summary: "Small HMAC-signed token service and password hashing helpers."
+        responsibilities:
+          - "Authenticate configured bootstrap user and database users."
+          - "Issue and verify access tokens."
+          - "Support logout by in-memory token revocation."
+        exports:
+          - "AuthUser"
+          - "AuthError"
+          - "issue_access_token"
+          - "authenticate_request"
+          - "verify_password"
+        imports:
+          - "hmac"
+          - "hashlib"
+          - "base64"
+          - "fastapi.Request"
+        dependencies:
+          - "backend/app/core/config.py"
+          - "backend/app/api/routes.py"
+        sideEffects:
+          - "Maintains process-local revoked token digests."
+        runtimeBehavior: "Called by middleware and auth routes."
+        errorHandling: "Raises AuthError for missing, malformed, expired, revoked, or bad-signature tokens."
+        securityNotes:
+          - "Process-local revocation does not survive backend restart."
+          - "AUTH_SESSION_SECRET controls token signature strength."
+        performanceNotes: []
+        testingNotes:
+          - "backend/tests/test_auth.py covers auth helpers and routes."
+    -
+      id: "service-assets-transcripts"
+      label: "Assets and Transcript Parsing"
+      type: "service"
+      path: "backend/app/services/assets.py"
+      importance: "high"
+      group: "data"
+      plain:
+        summary: "Uploaded file and transcript handling."
+        whatItDoes: "Saves uploaded media, transcript, and document files; extracts text; parses transcript formats into timed segments."
+        input: "UploadFile objects, asset type labels, pasted transcript content, and transcript files."
+        process: "Sanitizes filenames, stores files under episode folders, extracts PDF/DOCX/text content, detects transcript formats, and estimates or reads timestamps."
+        output: "Saved asset paths, extracted text, TranscriptSegment rows, and parser data."
+        whenToEdit: "Edit when adding file types, changing storage layout, or supporting new transcript formats."
+      developer:
+        summary: "Combines app.services.assets and app.services.transcripts responsibilities."
+        responsibilities:
+          - "safe_filename, save_upload, extract_text."
+          - "parse_transcript for CSV, VTT/SRT-like, Riverside-style, and untimed text."
+          - "map_speakers_from_named_transcript for WhisperX speaker naming."
+        exports:
+          - "save_upload"
+          - "extract_text"
+          - "parse_transcript"
+          - "seconds_to_timestamp"
+          - "map_speakers_from_named_transcript"
+        imports:
+          - "aiofiles"
+          - "pypdf"
+          - "docx"
+        dependencies:
+          - "backend/app/services/assets.py"
+          - "backend/app/services/transcripts.py"
+          - "backend/app/core/config.py"
+        sideEffects:
+          - "Writes files to settings.uploads_dir."
+          - "Transcript upload route deletes/replaces previous transcript_source assets."
+        runtimeBehavior: "Called by asset and transcript upload routes, analysis speaker mapping, and export timestamp formatting."
+        errorHandling: "Unsupported audio/video/PDF/DOCX uploads are rejected on transcript routes; extraction failures may yield no extracted_text."
+        securityNotes:
+          - "Filename sanitization reduces path traversal risk."
+          - "Transcript and document text can contain sensitive material; avoid raw logs."
+        performanceNotes:
+          - "Large files and transcript parsing can be IO/CPU-heavy."
+        testingNotes:
+          - "backend/tests/test_transcripts.py covers parser behavior."
+    -
+      id: "service-transcription"
+      label: "WhisperX Transcription"
+      type: "service"
+      path: "backend/app/services/audio_transcription.py"
+      importance: "high"
+      group: "backend"
+      plain:
+        summary: "Speech-to-text workflow."
+        whatItDoes: "Detects transcribable media uploads, extracts audio from video when needed, runs WhisperX, and saves sentence/word timing rows."
+        input: "Uploaded audio/video files, content type, WhisperX settings, optional HuggingFace token, and progress callbacks."
+        process: "Routes schedule background work; audio_transcription delegates to whisperx_transcription; rendering extracts video audio; events stream progress."
+        output: "WhisperxSegment and TranscriptWord rows plus transcription SSE updates."
+        whenToEdit: "Edit when changing media detection, WhisperX settings, diarization, audio extraction, or transcription progress events."
+      developer:
+        summary: "Orchestration across audio_transcription.py, whisperx_transcription.py, rendering.extract_audio_from_video, routes background tasks, and analysis_events.py."
+        responsibilities:
+          - "Recognize transcribable suffixes/content types."
+          - "Load and cache WhisperX transcription/alignment/diarization models."
+          - "Convert WhisperX output into ParsedSegment and ParsedWord values."
+          - "Persist WhisperX segments and word timings from background tasks."
+        exports:
+          - "is_transcribable_upload"
+          - "transcribe_audio_file"
+          - "preload_whisperx_model"
+          - "transcribe_with_whisperx"
+        imports:
+          - "whisperx"
+          - "torch"
+          - "app.services.transcripts"
+        dependencies:
+          - "backend/app/services/audio_transcription.py"
+          - "backend/app/services/whisperx_transcription.py"
+          - "backend/app/services/rendering.py"
+          - "backend/app/services/analysis_events.py"
+        sideEffects:
+          - "Caches ML models in process memory."
+          - "Writes audio extracted from video and transcript rows."
+          - "Publishes process-local SSE events."
+        runtimeBehavior: "Audio/video upload routes schedule background tasks and prevent duplicate in-flight transcription per episode."
+        errorHandling: "Unavailable models/config raise AudioTranscriptionUnavailable or publish transcription.error events."
+        securityNotes:
+          - "HUGGINGFACE_TOKEN is required only when diarization is enabled."
+          - "Gated pyannote model licenses must be accepted before diarization use."
+        performanceNotes:
+          - "Model loading and transcription are expensive; CPU mode can be slow for long files."
+        testingNotes:
+          - "backend/tests/test_diarization.py and backend/tests/test_whisperx.py are relevant; full model execution may require local dependencies."
+    -
+      id: "service-analysis"
+      label: "Analysis, LLM, and Events"
+      type: "service"
+      path: "backend/app/services/analysis.py"
+      importance: "critical"
+      group: "backend"
+      plain:
+        summary: "Turns transcripts and context into clip recommendations."
+        whatItDoes: "Loads episode inputs, runs platform-specific LangGraph analysis, calls the configured LLM provider, stores clip candidates/metadata, auto-titles episodes, and streams progress."
+        input: "Episode ID, analysis settings, transcript segments, context, supporting documents, show profile, provider settings, and custom instructions."
+        process: "Checks prerequisites, prefers WhisperX segments, maps speakers, builds LLM prompts/files, fans out section specialists, validates returned clips, and writes database records."
+        output: "Recommended ClipCandidate and ClipMetadata rows plus analysis SSE events."
+        whenToEdit: "Edit when changing clip selection policy, prompts, provider behavior, event names, or analysis persistence."
+      developer:
+        summary: "Core analysis path across analysis.py, analysis_graph.py, llm.py, llm_files.py, ai_clients.py, and analysis_events.py."
+        responsibilities:
+          - "Load episode context, show profile, transcript segments, WhisperX segments, and supporting documents."
+          - "Run LangGraph state graph with platform section jobs."
+          - "Call OpenAI/Azure/Ollama/LangChain/Responses provider paths."
+          - "Parse, recover, and normalize LLM JSON outputs."
+          - "Persist clip candidates and platform metadata."
+          - "Publish analysis progress and terminal events."
+        exports:
+          - "analyze_episode"
+          - "run_section_analysis"
+          - "call_chat_completion"
+          - "call_langchain_chat"
+          - "call_openai_responses_with_files"
+          - "publish_analysis_event"
+          - "analysis_event_stream"
+        imports:
+          - "langgraph"
+          - "openai"
+          - "langchain_openai"
+          - "langchain_ollama"
+          - "app.services.observability"
+        dependencies:
+          - "backend/app/services/analysis.py"
+          - "backend/app/services/analysis_graph.py"
+          - "backend/app/services/llm.py"
+          - "backend/app/services/llm_files.py"
+          - "backend/app/services/ai_clients.py"
+          - "backend/app/services/analysis_events.py"
+        sideEffects:
+          - "Writes clips, metadata, episode title/status, and analysis events."
+          - "May send transcript/context/supporting document data to configured LLM providers."
+        runtimeBehavior: "POST /episodes/{episode_id}/analyze calls analyze_episode; frontend listens to /analysis-events."
+        errorHandling: "Provider or parsing failures fail analysis, rollback current transaction, publish analysis.failed, and surface HTTP 400."
+        securityNotes:
+          - "AI_PROVIDER in .env is authoritative."
+          - "LANGFUSE_CAPTURE_LLM_IO controls raw prompt/transcript trace capture."
+          - "Supporting files may be sent to providers depending on file-input support."
+        performanceNotes:
+          - "LLM calls dominate runtime and cost."
+          - "Section fan-out concurrency is capped by LLM_ANALYSIS_PARALLELISM."
+        testingNotes:
+          - "backend/tests/test_analysis_helpers.py, test_analysis_auto_title.py, test_analysis_events.py, test_llm_service.py, test_ai_clients.py, and test_azure_json_file_support.py cover pieces of this path."
+    -
+      id: "service-render-export"
+      label: "Rendering, Media Analysis, Export, and Keywords"
+      type: "service"
+      path: "backend/app/services/rendering.py"
+      importance: "high"
+      group: "backend"
+      plain:
+        summary: "Produces media cuts, handoff packs, and keyword ideas."
+        whatItDoes: "Uses FFmpeg for silence detection, audio extraction, and clip rendering; creates markdown/CSV/PDF/DOCX/zip export packs; suggests YouTube keywords."
+        input: "Clip IDs, render type choices, source media assets, approved/top clips, episode context, and optional YouTube query/API key."
+        process: "Refines clip boundaries, builds FFmpeg commands, writes render records/files, collects approved clips, writes handoff docs, zips exports, and ranks keywords."
+        output: "RenderedClip rows/files, ExportPack zip files, and KeywordSuggestionResponse data."
+        whenToEdit: "Edit when changing render formats, FFmpeg commands, export contents, media timing rules, or keyword ranking."
+      developer:
+        summary: "Service group covering rendering.py, media_analysis.py, exports.py, and youtube_keywords.py."
+        responsibilities:
+          - "Resolve source audio/video assets."
+          - "Run FFmpeg render and audio extraction commands."
+          - "Detect silence and refine clip boundaries."
+          - "Create handoff markdown, CSV, PDF, DOCX, copied media, and zip exports."
+          - "Fetch/rank YouTube keyword suggestions or provide fallback suggestions."
+        exports:
+          - "render_clip"
+          - "extract_audio_from_video"
+          - "detect_silences"
+          - "refine_clip_timing"
+          - "create_export_pack"
+          - "suggest_keywords_for_clip"
+        imports:
+          - "subprocess"
+          - "reportlab"
+          - "docx"
+          - "zipfile"
+          - "httpx or stdlib network usage needs verification"
+        dependencies:
+          - "backend/app/services/rendering.py"
+          - "backend/app/services/media_analysis.py"
+          - "backend/app/services/exports.py"
+          - "backend/app/services/youtube_keywords.py"
+        sideEffects:
+          - "Writes media and export files under settings.exports_dir."
+          - "May delete previous handoff directories or export zips for an episode."
+          - "May call YouTube Data API when configured."
+        runtimeBehavior: "Render and export endpoints call these services synchronously; YouTube keywords can run live or fallback mode."
+        errorHandling: "Render preconditions become HTTP 400; per-render failures are stored on RenderedClip.error; export failures are stored on ExportPack.error."
+        securityNotes:
+          - "FFmpeg commands are list arguments, not shell strings."
+          - "Export files may include transcript excerpts and generated captions."
+          - "YOUTUBE_API_KEY must remain in environment only."
+        performanceNotes:
+          - "FFmpeg work is CPU/disk intensive."
+          - "Rendering currently runs in the request path."
+        testingNotes:
+          - "backend/tests/test_rendering.py and test_youtube_keywords.py cover parts of this group; dedicated export service coverage was not detected."
+    -
+      id: "service-observability"
+      label: "Observability"
+      type: "service"
+      path: "backend/app/services/observability.py"
+      importance: "medium"
+      group: "external"
+      plain:
+        summary: "Optional tracing helper."
+        whatItDoes: "Wraps analysis, LLM, render, and export work in Langfuse observations when configured."
+        input: "Operation metadata, inputs, outputs, errors, and Langfuse settings."
+        process: "Creates no-op spans when disabled or unconfigured, otherwise sends traces to Langfuse."
+        output: "Trace records or no-op observations."
+        whenToEdit: "Edit when changing tracing policy, redaction, or Langfuse setup."
+      developer:
+        summary: "Langfuse wrapper module with no-op fallback and payload cleaning."
+        responsibilities:
+          - "Expose Langfuse status."
+          - "Create generic and LLM observations."
+          - "Safely update spans/generations."
+          - "Flush traces on shutdown."
+        exports:
+          - "langfuse_status"
+          - "observation"
+          - "llm_observation"
+          - "safe_update"
+          - "flush_langfuse"
+        imports:
+          - "langfuse"
+          - "loguru"
+        dependencies:
+          - "backend/app/core/config.py"
+        sideEffects:
+          - "May send trace data to configured Langfuse endpoint."
+        runtimeBehavior: "Used across analysis, LLM, rendering, and export services."
+        errorHandling: "Designed to degrade to no-op rather than break core workflows when disabled."
+        securityNotes:
+          - "Raw LLM IO capture is controlled by LANGFUSE_CAPTURE_LLM_IO."
+        performanceNotes:
+          - "Tracing adds network/serialization overhead when enabled."
+        testingNotes:
+          - "backend/tests/test_observability.py covers status and no-op behavior."
+    -
+      id: "frontend-app"
+      label: "React App Workflow Controller"
+      type: "component"
+      path: "frontend/src/App.tsx"
+      importance: "critical"
+      group: "frontend"
+      plain:
+        summary: "Main UI brain."
+        whatItDoes: "Owns login/signup, settings, episode list, dashboard stats, selected episode, uploads, analysis state, SSE connections, clip review, render, export, keywords, and show profile state."
+        input: "User actions, localStorage session, API responses, selected files, and SSE events."
+        process: "Maintains React state, calls API methods, opens/closes EventSource streams, and passes workflow props to child components."
+        output: "Rendered app screens and backend API calls."
+        whenToEdit: "Edit when changing workflow behavior, page-level state, auth, or how components talk to the API."
+      developer:
+        summary: "Large top-level React component rendered by frontend/src/main.tsx."
+        responsibilities:
+          - "Persist auth session under aurora-prism:auth-session."
+          - "Load episodes, stats, AI providers, assets, clips, and show profile."
+          - "Handle upload, analyze, render, export, keyword, and profile actions."
+          - "Manage analysis/transcription EventSource lifecycles."
+        exports:
+          - "default App"
+        imports:
+          - "frontend/src/lib/api.ts"
+          - "frontend/src/lib/workspaceConfig.ts"
+          - "frontend/src/components/EpisodeWorkspace.tsx"
+          - "frontend/src/components/DashboardOverview.tsx"
+        dependencies:
+          - "frontend/src/main.tsx"
+          - "frontend/src/styles.css"
+          - "frontend/src/types.ts"
+        sideEffects:
+          - "Writes browser localStorage and history path."
+        runtimeBehavior: "Rendered by ReactDOM.createRoot from main.tsx."
+        errorHandling: "Catches ApiError for user-facing messages; auth failures clear stored sessions."
+        securityNotes:
+          - "Stores bearer token in localStorage and sends Authorization headers through api.ts."
+        performanceNotes:
+          - "Large component state can re-render many sections; keep expensive computations memoized."
+        testingNotes:
+          - "frontend/src/App.test.tsx covers major UI and workflow behaviors."
+    -
+      id: "frontend-api-types"
+      label: "Frontend API Client and Types"
+      type: "module"
+      path: "frontend/src/lib/api.ts"
+      importance: "critical"
+      group: "frontend"
+      plain:
+        summary: "Browser-to-backend connector."
+        whatItDoes: "Wraps backend endpoints, auth headers, download/SSE URLs, error messages, and TypeScript data contracts."
+        input: "Typed payloads from React components and the auth token."
+        process: "Builds fetch requests to VITE_API_BASE or /api, parses JSON responses, and formats validation errors."
+        output: "Typed promises, errors, download URLs, and EventSource URLs."
+        whenToEdit: "Edit when backend endpoints or request/response shapes change."
+      developer:
+        summary: "api.ts and types.ts mirror backend route/schema contracts."
+        responsibilities:
+          - "Attach bearer Authorization header."
+          - "Skip JSON content type for FormData."
+          - "Build token-bearing download and EventSource URLs."
+          - "Define Episode, Clip, AnalysisPayload, DashboardStats, AuthSession, and related types."
+        exports:
+          - "ApiError"
+          - "apiErrorMessage"
+          - "api"
+          - "Episode"
+          - "Clip"
+          - "AnalysisPayload"
+          - "DashboardStats"
+        imports:
+          - "frontend/src/types.ts"
+        dependencies:
+          - "backend/app/api/routes.py"
+          - "backend/app/schemas/api.py"
+          - "frontend/src/lib/api.test.ts"
+        sideEffects:
+          - "Sends browser network requests."
+        runtimeBehavior: "Called from App.tsx for all core backend interactions."
+        errorHandling: "Non-OK responses become ApiError with parsed detail/message text."
+        securityNotes:
+          - "Token query parameters are used for download/stream/SSE URLs where headers are awkward."
+        performanceNotes:
+          - "Requests are plain fetch calls with no client cache layer."
+        testingNotes:
+          - "frontend/src/lib/api.test.ts covers error message formatting."
+    -
+      id: "frontend-components"
+      label: "Workspace and Dashboard Components"
+      type: "component"
+      path: "frontend/src/components"
+      importance: "high"
+      group: "frontend"
+      plain:
+        summary: "Reusable UI pieces for the operator experience."
+        whatItDoes: "Renders episode setup, upload controls, analysis progress, review actions, dashboard stats, and dropdown controls."
+        input: "Props from App, selected episode/clips, files, forms, progress events, and action callbacks."
+        process: "Switches between setup/analyzing/review phases and formats dashboard metrics."
+        output: "Interactive workspace and dashboard UI."
+        whenToEdit: "Edit when changing the core episode workflow UI or dashboard presentation."
+      developer:
+        summary: "EpisodeWorkspace.tsx, DashboardOverview.tsx, and ThemedDropdown.tsx."
+        responsibilities:
+          - "Render upload and analysis setup controls."
+          - "Render analysis/transcription progress."
+          - "Render grouped output review and clip actions."
+          - "Render dashboard KPIs and platform breakdowns."
+          - "Render themed dropdown controls."
+        exports:
+          - "EpisodeWorkspace"
+          - "DashboardOverview"
+          - "ThemedDropdown"
+        imports:
+          - "lucide-react"
+          - "frontend/src/lib/workspaceConfig.ts"
+          - "frontend/src/types.ts"
+        dependencies:
+          - "frontend/src/App.tsx"
+          - "frontend/src/styles.css"
+        sideEffects: []
+        runtimeBehavior: "Mounted by App based on auth and selected episode state."
+        errorHandling: "Relies on App callbacks to surface backend errors."
+        securityNotes:
+          - "File input accepts are UI hints only; backend validation remains authoritative."
+        performanceNotes:
+          - "EpisodeWorkspace has a large prop surface; changes can trigger broad rerenders."
+        testingNotes:
+          - "frontend/src/App.test.tsx exercises visible component behavior."
+    -
+      id: "frontend-config-style"
+      label: "Frontend Config, Defaults, and Styles"
+      type: "config"
+      path: "frontend/src/lib/workspaceConfig.ts"
+      importance: "high"
+      group: "frontend"
+      plain:
+        summary: "Frontend defaults and visual styling."
+        whatItDoes: "Defines output platforms, default durations/counts, accepted upload extensions, render options, filters, formatting helpers, Vite proxy settings, and CSS."
+        input: "UI controls, clip/render/event values, environment variables, and class names."
+        process: "Turns raw values into labels/defaults and applies global CSS layout/theme rules."
+        output: "Consistent workspace behavior, Vite dev behavior, and app visuals."
+        whenToEdit: "Edit when adding output sections, changing default durations, accepted file types, dev proxy, or styling."
+      developer:
+        summary: "workspaceConfig.ts, styles.css, vite.config.ts, tsconfig files, and frontend/index.html."
+        responsibilities:
+          - "Define TikTok, Reels, YouTube Shorts, LinkedIn, and Highlights defaults."
+          - "Build default AnalysisPayload.sections."
+          - "Configure Vite dev server on port 6173 and /api proxy."
+          - "Style auth screens, dashboard, workspace, controls, and responsive layouts."
+        exports:
+          - "outputSections"
+          - "renderOptions"
+          - "DOCUMENT_ACCEPT"
+          - "TRANSCRIPT_ACCEPT"
+          - "defaultAnalysisSections"
+        imports:
+          - "frontend/src/types.ts"
+          - "@vitejs/plugin-react"
+        dependencies:
+          - "frontend/vite.config.ts"
+          - "frontend/src/styles.css"
+          - "backend/app/schemas/api.py"
+        sideEffects: []
+        runtimeBehavior: "Imported by App/components; Vite config controls dev server and Vitest setup."
+        errorHandling: "Mismatch with backend section keys can break analysis requests."
+        securityNotes:
+          - "Proxy target should remain local/dev unless intentionally changed."
+        performanceNotes:
+          - "No visual regression test was detected; manually check responsive screens after CSS changes."
+        testingNotes:
+          - "Run npm test and npm run build for frontend config/type changes."
+    -
+      id: "tests"
+      label: "Tests"
+      type: "test"
+      path: "backend/tests"
+      importance: "high"
+      group: "tests"
+      plain:
+        summary: "Automated safety checks."
+        whatItDoes: "Checks backend auth, ownership, transcripts, LLM helpers, provider selection, analysis events, rendering, observability, profile routes, keyword suggestions, and frontend workflows/API formatting."
+        input: "Source changes, pytest fixtures, Vitest/jsdom mocks, and mocked fetch responses."
+        process: "Runs pytest for backend and Vitest for frontend."
+        output: "Confidence that behavior still works."
+        whenToEdit: "Add or update tests whenever backend behavior, frontend workflow, or API contracts change."
+      developer:
+        summary: "Backend tests in backend/tests and frontend tests in frontend/src/App.test.tsx plus frontend/src/lib/api.test.ts."
+        responsibilities:
+          - "Cover auth and owner scoping."
+          - "Cover transcript parsing and analysis helpers."
+          - "Cover rendering preconditions and provider utilities."
+          - "Cover key frontend UI and API error behavior."
+        exports: []
+        imports: []
+        dependencies:
+          - "backend/tests"
+          - "frontend/src/App.test.tsx"
+          - "frontend/src/lib/api.test.ts"
+          - "frontend/src/test/setup.ts"
+        sideEffects: []
+        runtimeBehavior: "Run backend tests from backend with uv run pytest; run frontend tests from frontend with npm test."
+        errorHandling: "Test failures identify changed or broken behavior; inspect nearest source before broad refactors."
+        securityNotes:
+          - "Tests should not require real provider secrets."
+        performanceNotes:
+          - "Full WhisperX/model execution may be heavier than unit tests and may require local dependencies."
+        testingNotes:
+          - "Use focused tests first, then broader suites for cross-cutting changes."
+    -
+      id: "docs"
+      label: "Documentation"
+      type: "directory"
+      path: "docs/project-map"
+      importance: "high"
+      group: "docs"
+      plain:
+        summary: "Human and agent documentation."
+        whatItDoes: "Provides this visual map, machine-readable JSON/YAML, schema, AGENTS.md, README.md, and existing setup/API/database references."
+        input: "Source-verified architecture facts and links."
+        process: "Static docs describe project structure, flows, commands, risks, and conventions."
+        output: "A README supplement and AI-friendly project guide."
+        whenToEdit: "Edit after structural, flow, command, API, or database changes."
+      developer:
+        summary: "docs/project-map plus README.md, AGENTS.md, API_REFERENCE.md, SETUP.md, DATABASE_TABLES.md, and DATABASE_ERD.html."
+        responsibilities:
+          - "Render architecture graph from project-map.json."
+          - "Expose agent context and flow details."
+          - "Document safe update workflow."
+          - "Link to existing API/setup/database docs."
+        exports:
+          - "docs/project-map/index.html"
+          - "docs/project-map/project-map.json"
+          - "docs/project-map/project-map.yaml"
+          - "docs/project-map/project-map.schema.json"
+        imports: []
+        dependencies:
+          - "README.md"
+          - "AGENTS.md"
+          - "API_REFERENCE.md"
+          - "SETUP.md"
+          - "DATABASE_TABLES.md"
+          - "DATABASE_ERD.html"
+        sideEffects: []
+        runtimeBehavior: "Open docs/project-map/index.html in a browser; upload project-map.json if local fetch is blocked."
+        errorHandling: "Browser local-file fetch restrictions are handled by the file upload fallback."
+        securityNotes:
+          - "Do not add secrets, real customer data, or raw private transcripts to the map."
+        performanceNotes:
+          - "The HTML viewer is dependency-free and renders a moderate SVG graph."
+        testingNotes:
+          - "Validate JSON and check HTML syntax after map edits."
+    -
+      id: "env-example"
+      label: "Environment Example"
+      type: "config"
+      path: ".env.example"
+      importance: "high"
+      group: "config"
+      plain:
+        summary: "Documented local configuration."
+        whatItDoes: "Shows required and optional environment variables for database, auth, AI providers, WhisperX, Langfuse, YouTube, logging, and demo assets."
+        input: "Developer setup needs."
+        process: "Serves as the template for a real .env file."
+        output: "A safe reference for local configuration."
+        whenToEdit: "Edit when settings are added, renamed, or removed."
+      developer:
+        summary: "Template env file consumed indirectly by Settings and Docker Compose documentation."
+        responsibilities:
+          - "Document non-secret default config and provider knobs."
+        exports: []
+        imports: []
+        dependencies:
+          - "backend/app/core/config.py"
+          - "docker-compose.yml"
+        sideEffects: []
+        runtimeBehavior: "Real .env values are loaded by pydantic-settings and mounted into Docker backend."
+        errorHandling: "Missing or incorrect provider settings can cause analysis, transcription, or observability features to fail."
+        securityNotes:
+          - "Do not put real API keys or production secrets into .env.example."
+        performanceNotes: []
+        testingNotes:
+          - "Settings changes should update tests and .env.example together."
+    -
+      id: "external-postgres"
+      label: "PostgreSQL"
+      type: "external"
+      path: ""
+      importance: "critical"
+      group: "external"
+      plain:
+        summary: "Primary database."
+        whatItDoes: "Stores users, episodes, context, assets, transcripts, clips, renders, and exports."
+        input: "SQLAlchemy ORM operations and Alembic migrations."
+        process: "Persists application state in relational tables."
+        output: "Durable app data."
+        whenToEdit: "Configure through DATABASE_URL; edit models/migrations instead of direct schema changes."
+      developer:
+        summary: "PostgreSQL 16-alpine in local Docker Compose; app uses asyncpg driver."
+        responsibilities:
+          - "Persist application tables."
+          - "Support migrations and owner-scoped queries."
+        exports: []
+        imports: []
+        dependencies:
+          - "backend/app/db/session.py"
+          - "backend/alembic"
+        sideEffects:
+          - "Stores durable local data in Docker named volumes."
+        runtimeBehavior: "Docker host port 55433 maps to container 5432."
+        errorHandling: "Connection or migration failures block backend startup/API requests."
+        securityNotes:
+          - "Local credentials are not production-ready."
+        performanceNotes:
+          - "Indexing should be reviewed for high-volume transcript/clip workloads."
+        testingNotes:
+          - "Use disposable DBs for migration verification."
+    -
+      id: "external-ai"
+      label: "AI Providers"
+      type: "external"
+      path: ""
+      importance: "critical"
+      group: "external"
+      plain:
+        summary: "AI model backends."
+        whatItDoes: "OpenAI, Azure OpenAI, or Ollama provide title generation and section analysis."
+        input: "Prompts, transcript/context payloads, supporting documents, and provider credentials/settings."
+        process: "Return JSON or text that the backend validates and converts into draft clips."
+        output: "Clip recommendations, metadata, and episode titles."
+        whenToEdit: "Configure in .env; edit provider code only when changing AI integration."
+      developer:
+        summary: "Provider set resolved by app.services.ai_clients and called by app.services.llm."
+        responsibilities:
+          - "Generate section-specialist outputs."
+          - "Generate episode titles."
+        exports: []
+        imports: []
+        dependencies:
+          - "backend/app/services/ai_clients.py"
+          - "backend/app/services/llm.py"
+          - "backend/app/services/analysis_graph.py"
+        sideEffects:
+          - "External network calls except Ollama local mode."
+        runtimeBehavior: "AI_PROVIDER from .env is authoritative; backend ignores mismatched frontend provider hints."
+        errorHandling: "Provider failures fail analysis and publish SSE error events."
+        securityNotes:
+          - "Transcript and supporting document contents may leave the local machine depending on provider."
+          - "Provider API keys must stay in environment only."
+        performanceNotes:
+          - "Latency, rate limits, token limits, and cost determine analysis runtime."
+        testingNotes:
+          - "Provider resolution is tested by backend/tests/test_ai_clients.py."
+    -
+      id: "external-media"
+      label: "WhisperX, Pyannote, and FFmpeg"
+      type: "external"
+      path: ""
+      importance: "high"
+      group: "external"
+      plain:
+        summary: "Media processing stack."
+        whatItDoes: "WhisperX transcribes media, optional pyannote diarization assigns speaker labels, and FFmpeg extracts audio, detects silence, and renders clips."
+        input: "Stored audio/video files, model settings, HuggingFace token when diarization is enabled, and render timing windows."
+        process: "Runs ML inference and local subprocess media commands."
+        output: "Transcript segments, word timings, refined clip boundaries, and rendered media files."
+        whenToEdit: "Configure models/devices/tokens and FFmpeg availability; edit backend media services for behavior changes."
+      developer:
+        summary: "External ML and media binaries used by whisperx_transcription.py, media_analysis.py, and rendering.py."
+        responsibilities:
+          - "Transcribe, align, and optionally diarize media."
+          - "Extract audio from video."
+          - "Detect silence and render clips."
+        exports: []
+        imports: []
+        dependencies:
+          - "backend/app/services/whisperx_transcription.py"
+          - "backend/app/services/media_analysis.py"
+          - "backend/app/services/rendering.py"
+          - "backend/Dockerfile"
+        sideEffects:
+          - "Downloads/caches models outside source."
+          - "Reads and writes media files under STORAGE_ROOT."
+        runtimeBehavior: "Backend Dockerfile installs FFmpeg and pre-downloads an alignment model; transcription model loads at runtime."
+        errorHandling: "Missing models/tokens/dependencies surface as transcription error events or render precondition errors."
+        securityNotes:
+          - "HUGGINGFACE_TOKEN is secret."
+          - "FFmpeg commands should remain argument lists, not shell strings."
+        performanceNotes:
+          - "Large models and media jobs consume significant memory, CPU/GPU, and disk."
+        testingNotes:
+          - "Full media tests may need local FFmpeg and model dependencies."
+    -
+      id: "external-observability-keywords"
+      label: "Langfuse and YouTube API"
+      type: "external"
+      path: ""
+      importance: "medium"
+      group: "external"
+      plain:
+        summary: "Optional external support services."
+        whatItDoes: "Langfuse stores traces when configured; YouTube Data API provides live related-video data for keyword suggestions."
+        input: "Trace payloads, Langfuse credentials/settings, YouTube query, and YouTube API key."
+        process: "The backend sends traces or fetches related video metadata when enabled."
+        output: "Trace dashboard data and SEO keyword suggestions."
+        whenToEdit: "Configure only when trace capture or live keyword research is needed."
+      developer:
+        summary: "Optional integrations through observability.py, docker-compose Langfuse profile, and youtube_keywords.py."
+        responsibilities:
+          - "Receive/display traces."
+          - "Fetch related video context for keyword ranking."
+        exports: []
+        imports: []
+        dependencies:
+          - "backend/app/services/observability.py"
+          - "backend/app/services/youtube_keywords.py"
+          - "docker-compose.yml"
+        sideEffects:
+          - "May store raw or summarized LLM IO."
+          - "May consume YouTube API quota."
+        runtimeBehavior: "Langfuse local dashboard is on port 3005 with docker compose --profile langfuse; YouTube live mode requires YOUTUBE_API_KEY."
+        errorHandling: "Observability should degrade to no-op; YouTube failures should degrade to warning/fallback suggestions."
+        securityNotes:
+          - "Disable raw LLM IO capture in sensitive environments."
+          - "Keep YOUTUBE_API_KEY in environment only."
+        performanceNotes:
+          - "External calls add latency."
+        testingNotes:
+          - "Observability and keyword services have focused backend tests."
+  edges:
+    -
+      id: "edge-root-backend"
+      from: "project-root"
+      to: "backend"
+      type: "depends-on"
+      label: "contains backend"
+      dataPassed: "Source files and runtime commands"
+      plain: "The root contains the backend service."
+      developer: "backend/ is the Python FastAPI application."
+    -
+      id: "edge-root-frontend"
+      from: "project-root"
+      to: "frontend"
+      type: "depends-on"
+      label: "contains frontend"
+      dataPassed: "Source files and runtime commands"
+      plain: "The root contains the browser app."
+      developer: "frontend/ is the Vite React TypeScript app."
+    -
+      id: "edge-root-compose"
+      from: "project-root"
+      to: "docker-compose"
+      type: "configures"
+      label: "local stack"
+      dataPassed: "Environment and service definitions"
+      plain: "Docker Compose starts the local app stack."
+      developer: "docker-compose.yml wires Postgres, backend, frontend, and optional Langfuse."
+    -
+      id: "edge-compose-postgres"
+      from: "docker-compose"
+      to: "external-postgres"
+      type: "deploys"
+      label: "starts database"
+      dataPassed: "Database env and volume"
+      plain: "Compose starts local PostgreSQL."
+      developer: "postgres service exposes 55433:5432 with the aurora_prism database."
+    -
+      id: "edge-compose-backend"
+      from: "docker-compose"
+      to: "backend"
+      type: "deploys"
+      label: "runs backend"
+      dataPassed: "Docker build context and env vars"
+      plain: "Compose builds and runs the backend container."
+      developer: "The backend service uses ./backend as build context and exposes host port 8100."
+    -
+      id: "edge-compose-frontend"
+      from: "docker-compose"
+      to: "frontend"
+      type: "deploys"
+      label: "runs frontend"
+      dataPassed: "Docker build context and Vite env vars"
+      plain: "Compose builds and runs the frontend container."
+      developer: "The frontend service uses ./frontend as build context and proxies /api to backend."
+    -
+      id: "edge-backend-main"
+      from: "backend"
+      to: "backend-main"
+      type: "depends-on"
+      label: "entry point"
+      dataPassed: "ASGI app import"
+      plain: "The backend starts from app.main:app."
+      developer: "Uvicorn imports backend/app/main.py."
+    -
+      id: "edge-main-routes"
+      from: "backend-main"
+      to: "backend-routes"
+      type: "routes-to"
+      label: "mounts router"
+      dataPassed: "HTTP requests"
+      plain: "The app sends /api requests to the route module."
+      developer: "app.include_router(router, prefix=settings.api_v1_prefix)."
+    -
+      id: "edge-main-auth"
+      from: "backend-main"
+      to: "service-auth"
+      type: "calls"
+      label: "auth middleware"
+      dataPassed: "Request headers/token"
+      plain: "Requests are authenticated before private routes run."
+      developer: "authenticate_request populates request.state.auth_user or returns 401."
+    -
+      id: "edge-main-config"
+      from: "backend-main"
+      to: "backend-config"
+      type: "reads"
+      label: "loads settings"
+      dataPassed: "Environment values"
+      plain: "The app reads central settings at startup."
+      developer: "get_settings is imported and cached at module load."
+    -
+      id: "edge-config-env"
+      from: "backend-config"
+      to: "env-example"
+      type: "reads"
+      label: "env contract"
+      dataPassed: "Documented environment variables"
+      plain: "Settings correspond to documented .env keys."
+      developer: ".env.example should be updated when Settings changes."
+    -
+      id: "edge-routes-schemas"
+      from: "backend-routes"
+      to: "backend-schemas"
+      type: "depends-on"
+      label: "API models"
+      dataPassed: "Request and response data"
+      plain: "Routes use typed API shapes."
+      developer: "FastAPI response_model and Pydantic request models come from schemas/api.py."
+    -
+      id: "edge-routes-data"
+      from: "backend-routes"
+      to: "backend-data"
+      type: "reads"
+      label: "database access"
+      dataPassed: "AsyncSession and ORM entities"
+      plain: "Routes read and write application records."
+      developer: "Depends(get_session) injects AsyncSession; model classes are used in SQLAlchemy queries."
+    -
+      id: "edge-data-postgres"
+      from: "backend-data"
+      to: "external-postgres"
+      type: "reads"
+      label: "SQL connection"
+      dataPassed: "SQL queries and transactions"
+      plain: "The backend stores and retrieves data in PostgreSQL."
+      developer: "create_async_engine uses settings.database_url with asyncpg."
+    -
+      id: "edge-routes-assets"
+      from: "backend-routes"
+      to: "service-assets-transcripts"
+      type: "calls"
+      label: "uploads and transcripts"
+      dataPassed: "UploadFile, transcript content, asset type"
+      plain: "Upload and transcript endpoints save files and parse transcript text."
+      developer: "routes.py calls save_upload and parse_transcript."
+    -
+      id: "edge-routes-transcription"
+      from: "backend-routes"
+      to: "service-transcription"
+      type: "calls"
+      label: "background transcription"
+      dataPassed: "Media path, content type, episode ID"
+      plain: "Audio/video uploads can start background transcription."
+      developer: "Background tasks call transcribe_audio_file or extract_audio_from_video."
+    -
+      id: "edge-transcription-media"
+      from: "service-transcription"
+      to: "external-media"
+      type: "depends-on"
+      label: "ML/media tools"
+      dataPassed: "Audio/video files and model settings"
+      plain: "WhisperX and FFmpeg do the heavy media work."
+      developer: "WhisperX produces transcript data; FFmpeg extracts video audio when needed."
+    -
+      id: "edge-transcription-data"
+      from: "service-transcription"
+      to: "backend-data"
+      type: "writes"
+      label: "stores transcript"
+      dataPassed: "Parsed segments and words"
+      plain: "Transcription results are saved to the database."
+      developer: "Background tasks write WhisperxSegment and TranscriptWord rows."
+    -
+      id: "edge-routes-analysis"
+      from: "backend-routes"
+      to: "service-analysis"
+      type: "calls"
+      label: "analyze episode"
+      dataPassed: "Episode ID and AnalysisRequest"
+      plain: "The analyze endpoint asks the analysis service to generate clips."
+      developer: "analyze_episode orchestrates inputs, LLM graph, persistence, and events."
+    -
+      id: "edge-analysis-data"
+      from: "service-analysis"
+      to: "backend-data"
+      type: "writes"
+      label: "clips and metadata"
+      dataPassed: "Draft clips, metadata, episode updates"
+      plain: "Analysis saves generated recommendations."
+      developer: "ClipCandidate, ClipMetadata, and sometimes Episode title/status are written."
+    -
+      id: "edge-analysis-ai"
+      from: "service-analysis"
+      to: "external-ai"
+      type: "calls"
+      label: "LLM providers"
+      dataPassed: "Prompts, transcript/context, supporting files"
+      plain: "The AI provider supplies platform-specific recommendations."
+      developer: "analysis_graph.py and llm.py invoke provider-specific call paths."
+    -
+      id: "edge-analysis-observability"
+      from: "service-analysis"
+      to: "service-observability"
+      type: "calls"
+      label: "trace analysis"
+      dataPassed: "Operation metadata and optional LLM IO"
+      plain: "Analysis can emit traces for debugging."
+      developer: "observation, llm_observation, and safe_update wrap analysis and LLM operations."
+    -
+      id: "edge-observability-external"
+      from: "service-observability"
+      to: "external-observability-keywords"
+      type: "calls"
+      label: "Langfuse traces"
+      dataPassed: "Trace data"
+      plain: "Traces are sent only when Langfuse is configured."
+      developer: "No-op fallback prevents tracing from breaking workflows."
+    -
+      id: "edge-routes-render-export"
+      from: "backend-routes"
+      to: "service-render-export"
+      type: "calls"
+      label: "render/export/keywords"
+      dataPassed: "Clip IDs, episode IDs, render types, keyword queries"
+      plain: "Routes trigger rendering, handoff exports, and keyword suggestions."
+      developer: "routes.py calls render_clip, create_export_pack, and suggest_keywords_for_clip."
+    -
+      id: "edge-render-media"
+      from: "service-render-export"
+      to: "external-media"
+      type: "calls"
+      label: "FFmpeg"
+      dataPassed: "Source media path and timing windows"
+      plain: "FFmpeg creates audio/video clips and detects silence."
+      developer: "rendering.py and media_analysis.py build subprocess argument lists."
+    -
+      id: "edge-render-data"
+      from: "service-render-export"
+      to: "backend-data"
+      type: "writes"
+      label: "render/export rows"
+      dataPassed: "RenderedClip and ExportPack status"
+      plain: "Render and export results are stored in the database."
+      developer: "RenderedClip and ExportPack rows include status, path, filename, and error."
+    -
+      id: "edge-keywords-external"
+      from: "service-render-export"
+      to: "external-observability-keywords"
+      type: "calls"
+      label: "YouTube data"
+      dataPassed: "Search query and API key"
+      plain: "Keyword suggestions can use live YouTube related-video data."
+      developer: "youtube_keywords.py falls back to mock/local scoring when no key is configured."
+    -
+      id: "edge-frontend-app"
+      from: "frontend"
+      to: "frontend-app"
+      type: "renders"
+      label: "app shell"
+      dataPassed: "React tree and global state"
+      plain: "The frontend renders the App workflow controller."
+      developer: "main.tsx imports and renders App in React StrictMode."
+    -
+      id: "edge-app-api"
+      from: "frontend-app"
+      to: "frontend-api-types"
+      type: "calls"
+      label: "API wrapper"
+      dataPassed: "Payloads, auth token, files"
+      plain: "App talks to the backend through api.ts."
+      developer: "App.tsx calls methods on the api object rather than raw fetch."
+    -
+      id: "edge-api-routes"
+      from: "frontend-api-types"
+      to: "backend-routes"
+      type: "calls"
+      label: "HTTP API"
+      dataPassed: "JSON/FormData and auth header"
+      plain: "The API client sends browser requests to backend routes."
+      developer: "VITE_API_BASE defaults to /api; Vite proxy can target backend."
+    -
+      id: "edge-app-components"
+      from: "frontend-app"
+      to: "frontend-components"
+      type: "renders"
+      label: "screens"
+      dataPassed: "Workflow props and callbacks"
+      plain: "App renders the selected episode workspace and dashboard."
+      developer: "EpisodeWorkspace and DashboardOverview receive App state and callbacks."
+    -
+      id: "edge-components-config"
+      from: "frontend-components"
+      to: "frontend-config-style"
+      type: "depends-on"
+      label: "UI defaults"
+      dataPassed: "Output sections, labels, accepts, styles"
+      plain: "Components use shared defaults and CSS."
+      developer: "workspaceConfig.ts and styles.css define platform controls and layout."
+    -
+      id: "edge-types-schemas"
+      from: "frontend-api-types"
+      to: "backend-schemas"
+      type: "depends-on"
+      label: "contract mirror"
+      dataPassed: "API shape expectations"
+      plain: "Frontend types should mirror backend schemas."
+      developer: "Keep TypeScript types aligned with Pydantic models."
+    -
+      id: "edge-tests-backend"
+      from: "tests"
+      to: "backend"
+      type: "tests"
+      label: "pytest"
+      dataPassed: "Test requests and fixtures"
+      plain: "Backend tests verify backend behavior."
+      developer: "Run uv run pytest before/after risky backend changes."
+    -
+      id: "edge-tests-frontend"
+      from: "tests"
+      to: "frontend"
+      type: "tests"
+      label: "vitest"
+      dataPassed: "DOM tests and mocks"
+      plain: "Frontend tests verify UI/client behavior."
+      developer: "Run npm test and npm run build for frontend changes."
+    -
+      id: "edge-docs-root"
+      from: "docs"
+      to: "project-root"
+      type: "depends-on"
+      label: "documents"
+      dataPassed: "Verified architecture facts"
+      plain: "Documentation describes the project and map."
+      developer: "Project-map files should be updated after structural changes."
+  flows:
+    -
+      id: "flow-local-dev"
+      title: "Local development startup"
+      description: "Start the full app locally with Docker Compose or run backend/frontend separately."
+      trigger: "Developer runs docker compose up --build or local uv/npm commands."
+      steps:
+        -
+          order: 1
+          nodeId: "docker-compose"
+          input: "Compose command and .env values"
+          process: "Starts postgres, backend, frontend, and optional Langfuse profile services."
+          output: "Running local service containers"
+          plain: "Docker Compose is the easiest path to a full local stack."
+          developer: "docker-compose.yml defines service health, ports, volumes, and environment."
+        -
+          order: 2
+          nodeId: "external-postgres"
+          input: "Postgres service env and volume"
+          process: "Initializes or reuses aurora_prism database."
+          output: "Database available on internal network and localhost:55433"
+          plain: "The database stores app state."
+          developer: "The backend connects through asyncpg via DATABASE_URL."
+        -
+          order: 3
+          nodeId: "backend"
+          input: "Backend container startup"
+          process: "Runs Alembic migrations then starts Uvicorn."
+          output: "FastAPI app listening in container"
+          plain: "The API starts after schema migration."
+          developer: "Docker CMD runs uv run alembic upgrade head and uvicorn app.main:app."
+        -
+          order: 4
+          nodeId: "frontend"
+          input: "Frontend container startup"
+          process: "Starts Vite and proxies /api to backend."
+          output: "Browser UI on localhost:6173"
+          plain: "The React app becomes available."
+          developer: "VITE_PROXY_TARGET points at http://backend:8000 in Compose."
+      finalOutput: "A local AURORA PRISM app at http://localhost:6173 with backend health at http://localhost:8100/api/health."
+    -
+      id: "flow-auth-session"
+      title: "Authentication and session flow"
+      description: "A user logs in or signs up and the frontend persists a bearer token for API calls."
+      trigger: "User submits the login or signup form."
+      steps:
+        -
+          order: 1
+          nodeId: "frontend-app"
+          input: "Username, display name, and password form state"
+          process: "Calls api.login or api.signup and stores the returned session."
+          output: "AuthSession in React state and localStorage"
+          plain: "The UI begins an authenticated session."
+          developer: "App.tsx stores under aurora-prism:auth-session."
+        -
+          order: 2
+          nodeId: "frontend-api-types"
+          input: "Auth payload"
+          process: "Sends POST /auth/login or /auth/signup."
+          output: "HTTP request to backend routes"
+          plain: "The API client wraps the request."
+          developer: "api.ts serializes JSON and later attaches Authorization headers."
+        -
+          order: 3
+          nodeId: "backend-routes"
+          input: "Auth request body"
+          process: "Finds or creates a user, verifies credentials, and asks auth service to issue a token."
+          output: "AuthSessionRead JSON"
+          plain: "The backend validates credentials and returns a token."
+          developer: "Routes use User records and service-auth helpers."
+        -
+          order: 4
+          nodeId: "service-auth"
+          input: "User identity and settings secret"
+          process: "Hashes/verifies password and signs the access token."
+          output: "Bearer token and expiry"
+          plain: "The token represents the authenticated user."
+          developer: "HMAC-signed token includes user ID, username, display name, and exp."
+        -
+          order: 5
+          nodeId: "backend-main"
+          input: "Subsequent API request with bearer token"
+          process: "Auth middleware verifies token and populates request.state.auth_user."
+          output: "Owner-scoped API access"
+          plain: "Private routes know which user owns data."
+          developer: "Non-public /api routes require authenticate_request."
+      finalOutput: "Authenticated API calls scoped to the current user."
+    -
+      id: "flow-episode-intake"
+      title: "Episode intake and transcription flow"
+      description: "The operator creates an episode, saves context, uploads files, and optionally triggers WhisperX transcription."
+      trigger: "User creates/selects an episode and uses workspace upload/context controls."
+      steps:
+        -
+          order: 1
+          nodeId: "frontend-components"
+          input: "Episode details, context fields, selected files"
+          process: "Renders controls and calls App callbacks for create/update/upload actions."
+          output: "Action callbacks invoked"
+          plain: "The workspace collects everything needed for analysis."
+          developer: "EpisodeWorkspace delegates side effects to App."
+        -
+          order: 2
+          nodeId: "frontend-app"
+          input: "Workspace callback data"
+          process: "Calls API methods and refreshes episodes/assets/clips as needed."
+          output: "API requests and updated UI state"
+          plain: "App coordinates the workflow."
+          developer: "App tracks selectedEpisodeId, contextForm, upload state, and busy flags."
+        -
+          order: 3
+          nodeId: "backend-routes"
+          input: "Request body, files, auth user, database session"
+          process: "Checks ownership, validates upload types, creates rows, and schedules background transcription if media is transcribable."
+          output: "Episode, context, asset, transcript, or transcription status data"
+          plain: "The backend stores episode inputs."
+          developer: "routes.py performs owner checks and commits ORM changes."
+        -
+          order: 4
+          nodeId: "service-assets-transcripts"
+          input: "UploadFile and transcript text"
+          process: "Saves files, extracts text, and parses transcript formats into timed segments."
+          output: "Asset rows and TranscriptSegment rows"
+          plain: "Files and text become durable inputs."
+          developer: "save_upload writes to settings.uploads_dir; parse_transcript returns ParsedSegment data."
+        -
+          order: 5
+          nodeId: "service-transcription"
+          input: "Audio/video media path and content type"
+          process: "Runs background WhisperX transcription and saves sentence/word timing records."
+          output: "WhisperxSegment and TranscriptWord rows"
+          plain: "Media files can become timestamped transcript data automatically."
+          developer: "Per-episode in-flight flags prevent duplicate transcription starts."
+      finalOutput: "An episode with context, assets, transcript data, and/or WhisperX timing ready for analysis."
+    -
+      id: "flow-analysis"
+      title: "Section analysis and clip generation"
+      description: "The backend generates platform-specific clip recommendations from transcripts, context, show profile, and supporting documents."
+      trigger: "User chooses output sections and clicks analyze."
+      steps:
+        -
+          order: 1
+          nodeId: "frontend-components"
+          input: "Enabled sections, durations, target counts, optional instructions"
+          process: "Validates visible prerequisites and invokes analyze callback."
+          output: "AnalysisPayload"
+          plain: "The operator chooses what kinds of outputs to generate."
+          developer: "Duration warnings use selected episode WhisperX duration."
+        -
+          order: 2
+          nodeId: "backend-routes"
+          input: "Episode ID, AnalysisRequest, auth user"
+          process: "Resolves provider from environment, publishes requested event, and calls analyze_episode."
+          output: "AnalysisResultRead or HTTP error"
+          plain: "The route starts backend analysis."
+          developer: "Frontend provider hint is overridden when effective provider differs."
+        -
+          order: 3
+          nodeId: "service-analysis"
+          input: "Episode, transcript segments, context, show profile, supporting documents"
+          process: "Loads inputs, checks transcript availability, maps speakers, runs LangGraph section specialists, and persists results."
+          output: "Recommended clips and analysis events"
+          plain: "Analysis turns episode material into platform-specific clip ideas."
+          developer: "WhisperX segments are preferred when present; LLM calls run through analysis_graph.py and llm.py."
+        -
+          order: 4
+          nodeId: "external-ai"
+          input: "Prompts, transcript/context payloads, provider settings"
+          process: "Generates section recommendations and/or episode title text."
+          output: "LLM response text/JSON"
+          plain: "The AI provider supplies candidate ideas."
+          developer: "Provider errors fail analysis and publish SSE error events."
+        -
+          order: 5
+          nodeId: "backend-data"
+          input: "Draft clips and metadata"
+          process: "Stores ClipCandidate and ClipMetadata rows."
+          output: "Reviewable recommended outputs"
+          plain: "Generated recommendations become database-backed outputs."
+          developer: "Clip rows include platform, status, timing, excerpt, reasoning, and metadata."
+      finalOutput: "Recommended clip candidates and metadata for selected output platforms."
+    -
+      id: "flow-review-render-export"
+      title: "Review, render, and export flow"
+      description: "The user reviews generated outputs, approves/rejects clips, renders media cuts, and exports a handoff pack."
+      trigger: "User reviews clips after analysis and clicks status, render, keyword, or export actions."
+      steps:
+        -
+          order: 1
+          nodeId: "frontend-components"
+          input: "Clip list and selected clip"
+          process: "Renders grouped outputs and action controls for approve/reject, keyword suggestions, render, and export."
+          output: "User action callbacks"
+          plain: "The user decides what to keep and produce."
+          developer: "Grouped output sections come from App clips state."
+        -
+          order: 2
+          nodeId: "backend-routes"
+          input: "Clip or episode request with auth user"
+          process: "Checks ownership and calls status, keyword, render, or export service code."
+          output: "Updated clip/render/export/keyword responses"
+          plain: "The backend protects and performs the action."
+          developer: "Owner checks use _get_owned_clip and _get_owned_episode helpers."
+        -
+          order: 3
+          nodeId: "service-render-export"
+          input: "Clip timing, render types, approved clips, episode context, keyword query"
+          process: "Runs FFmpeg renders, creates handoff docs/zips, and suggests keywords."
+          output: "Rendered media, ExportPack zip, and keyword data"
+          plain: "Approved moments become media files and export packages."
+          developer: "create_export_pack falls back to top candidates if no approved clips exist."
+        -
+          order: 4
+          nodeId: "external-media"
+          input: "Source media path and clip timing"
+          process: "FFmpeg cuts audio/video outputs."
+          output: "Media files under exports storage"
+          plain: "FFmpeg creates the actual clips."
+          developer: "rendering.py records completed or failed RenderedClip rows."
+        -
+          order: 5
+          nodeId: "backend-data"
+          input: "Status, paths, filenames, errors"
+          process: "Persists clip status, render records, and export records."
+          output: "Downloadable output state"
+          plain: "The UI can show/download final outputs."
+          developer: "Download routes validate ownership before returning FileResponse."
+      finalOutput: "Downloadable rendered clips and/or a handoff zip containing docs, metadata, and media."
+agentGuide:
+  projectConventions:
+    - "Backend uses Python 3.12, FastAPI, async SQLAlchemy, Pydantic models, Alembic migrations, and uv."
+    - "Frontend uses React 19, TypeScript, Vite, Vitest, and lucide-react."
+    - "API endpoints are centralized in backend/app/api/routes.py and mounted under /api."
+    - "Frontend API access is centralized in frontend/src/lib/api.ts."
+    - "Persistent data model changes should update backend/app/models/entities.py, Alembic migrations, DATABASE_TABLES.md, and frontend types when exposed."
+    - "AI_PROVIDER in .env is authoritative for backend analysis; the frontend provider hint is informational if it differs."
+    - "WhisperX is the transcription engine; cloud Whisper API is not the active transcription path per current source/README."
+  safeEditZones:
+    - "docs/project-map for documentation-only updates."
+    - "backend/tests and frontend tests when adding coverage."
+    - "frontend/src/components for UI-only changes if API contracts remain unchanged."
+    - "backend/app/services/* for focused service behavior changes with matching tests."
+  riskyEditZones:
+    - "backend/app/models/entities.py and backend/alembic/versions because mistakes can corrupt or orphan persisted data."
+    - "backend/app/services/auth.py and backend/app/main.py auth middleware because they protect private API routes."
+    - "backend/app/services/analysis.py, analysis_graph.py, llm.py, and llm_files.py because they can send transcript/document data to providers and affect paid/slow calls."
+    - "backend/app/services/rendering.py and media_analysis.py because FFmpeg paths and timing affect generated media and server CPU/disk use."
+    - ".env and provider secrets; never commit real values."
+    - "docker-compose.yml service ports, volumes, and local Langfuse defaults."
+  commonTasks:
+    -
+      task: "Add or change an API endpoint"
+      check: "Update backend/app/api/routes.py, backend/app/schemas/api.py, frontend/src/lib/api.ts, frontend/src/types.ts, and tests."
+    -
+      task: "Add a new persistent field"
+      check: "Update SQLAlchemy models, Alembic migration, Pydantic schema, frontend type if exposed, database docs, and seed/test data if affected."
+    -
+      task: "Change analysis output behavior"
+      check: "Inspect analysis.py, analysis_graph.py, llm.py prompts, event names, tests, and Langfuse redaction settings."
+    -
+      task: "Change upload/transcription behavior"
+      check: "Inspect routes.py upload branches, assets.py, audio_transcription.py, whisperx_transcription.py, transcript tables, and SSE events."
+    -
+      task: "Change frontend workflow"
+      check: "Inspect App.tsx state/callbacks, EpisodeWorkspace props, api.ts, workspaceConfig.ts, and App tests."
+    -
+      task: "Update the project map after structural changes"
+      check: "Update docs/project-map/project-map.json first, mirror the same information in project-map.yaml, then verify docs/project-map/index.html still renders."
+  testingStrategy: "Backend: cd backend && uv run pytest. Frontend: cd frontend && npm test; use npm run build for TypeScript/build validation. Run focused tests near the changed behavior first, then broader suites for cross-cutting auth/API/model changes."
+  beforeChangingCode:
+    - "Run rg to find all call sites and tests for the behavior."
+    - "Read backend/app/api/routes.py before changing an endpoint contract."
+    - "Read frontend/src/lib/api.ts and frontend/src/types.ts before changing response or request shapes."
+    - "Check .env.example and backend/app/core/config.py before adding settings."
+    - "For database changes, inspect latest Alembic migrations and current models before editing."
+    - "Do not invent architecture details; verify against source files and mark unknowns explicitly."
+  afterChangingCode:
+    - "Run the smallest relevant tests, then broader tests if behavior is shared."
+    - "Update docs/project-map/project-map.json and project-map.yaml after structural or architecture changes."
+    - "Update README.md, AGENTS.md, API_REFERENCE.md, DATABASE_TABLES.md, or SETUP.md if their documented behavior changed."
+    - "Check that no secrets, generated assets, dist output, or local model/cache files were added."
+  knownUnknowns:
+    - "No configured frontend lint script was detected in frontend/package.json."
+    - "No configured formatter command was detected."
+    - "No dedicated export service test was detected during the scan; export behavior may need focused coverage before risky changes."
+    - "Deployment beyond local Docker Compose is not documented in the inspected files."
+    - "The repository contains local/demo podcast assets; their production data-handling policy needs human verification."

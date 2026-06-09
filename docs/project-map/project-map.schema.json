@@ -1,0 +1,324 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurora-prism.local/docs/project-map/project-map.schema.json",
+  "title": "Project Knowledge Map",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "generatedAt",
+    "project",
+    "map",
+    "agentGuide"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "description",
+        "type",
+        "primaryLanguage",
+        "frameworks",
+        "packageManagers",
+        "importantCommands"
+      ],
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "type": { "type": "string" },
+        "primaryLanguage": { "type": "string" },
+        "frameworks": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "packageManagers": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "importantCommands": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["install", "dev", "build", "test", "lint", "format"],
+          "properties": {
+            "install": { "type": "string" },
+            "dev": { "type": "string" },
+            "build": { "type": "string" },
+            "test": { "type": "string" },
+            "lint": { "type": "string" },
+            "format": { "type": "string" }
+          }
+        }
+      }
+    },
+    "map": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["nodes", "edges", "flows"],
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/node" }
+        },
+        "edges": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/edge" }
+        },
+        "flows": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/flow" }
+        }
+      }
+    },
+    "agentGuide": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "projectConventions",
+        "safeEditZones",
+        "riskyEditZones",
+        "commonTasks",
+        "testingStrategy",
+        "beforeChangingCode",
+        "afterChangingCode",
+        "knownUnknowns"
+      ],
+      "properties": {
+        "projectConventions": { "$ref": "#/$defs/stringList" },
+        "safeEditZones": { "$ref": "#/$defs/stringList" },
+        "riskyEditZones": { "$ref": "#/$defs/stringList" },
+        "commonTasks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "required": ["task", "check"],
+            "properties": {
+              "task": { "type": "string" },
+              "check": { "type": "string" }
+            }
+          }
+        },
+        "testingStrategy": { "type": "string" },
+        "beforeChangingCode": { "$ref": "#/$defs/stringList" },
+        "afterChangingCode": { "$ref": "#/$defs/stringList" },
+        "knownUnknowns": { "$ref": "#/$defs/stringList" }
+      }
+    }
+  },
+  "$defs": {
+    "stringList": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label",
+        "type",
+        "path",
+        "importance",
+        "group",
+        "plain",
+        "developer"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        },
+        "label": { "type": "string" },
+        "type": {
+          "type": "string",
+          "enum": [
+            "root",
+            "directory",
+            "file",
+            "module",
+            "component",
+            "route",
+            "api",
+            "database",
+            "config",
+            "test",
+            "script",
+            "service",
+            "external"
+          ]
+        },
+        "path": { "type": "string" },
+        "importance": {
+          "type": "string",
+          "enum": ["critical", "high", "medium", "low"]
+        },
+        "group": {
+          "type": "string",
+          "enum": [
+            "frontend",
+            "backend",
+            "data",
+            "config",
+            "tests",
+            "tooling",
+            "docs",
+            "external",
+            "unknown"
+          ]
+        },
+        "plain": { "$ref": "#/$defs/plainNode" },
+        "developer": { "$ref": "#/$defs/developerNode" }
+      }
+    },
+    "plainNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "summary",
+        "whatItDoes",
+        "input",
+        "process",
+        "output",
+        "whenToEdit"
+      ],
+      "properties": {
+        "summary": { "type": "string" },
+        "whatItDoes": { "type": "string" },
+        "input": { "type": "string" },
+        "process": { "type": "string" },
+        "output": { "type": "string" },
+        "whenToEdit": { "type": "string" }
+      }
+    },
+    "developerNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "summary",
+        "responsibilities",
+        "exports",
+        "imports",
+        "dependencies",
+        "sideEffects",
+        "runtimeBehavior",
+        "errorHandling",
+        "securityNotes",
+        "performanceNotes",
+        "testingNotes"
+      ],
+      "properties": {
+        "summary": { "type": "string" },
+        "responsibilities": { "$ref": "#/$defs/stringList" },
+        "exports": { "$ref": "#/$defs/stringList" },
+        "imports": { "$ref": "#/$defs/stringList" },
+        "dependencies": { "$ref": "#/$defs/stringList" },
+        "sideEffects": { "$ref": "#/$defs/stringList" },
+        "runtimeBehavior": { "type": "string" },
+        "errorHandling": { "type": "string" },
+        "securityNotes": { "$ref": "#/$defs/stringList" },
+        "performanceNotes": { "$ref": "#/$defs/stringList" },
+        "testingNotes": { "$ref": "#/$defs/stringList" }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "from",
+        "to",
+        "type",
+        "label",
+        "dataPassed",
+        "plain",
+        "developer"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        },
+        "from": { "type": "string" },
+        "to": { "type": "string" },
+        "type": {
+          "type": "string",
+          "enum": [
+            "imports",
+            "calls",
+            "renders",
+            "routes-to",
+            "reads",
+            "writes",
+            "configures",
+            "tests",
+            "deploys",
+            "depends-on",
+            "data-flow"
+          ]
+        },
+        "label": { "type": "string" },
+        "dataPassed": { "type": "string" },
+        "plain": { "type": "string" },
+        "developer": { "type": "string" }
+      }
+    },
+    "flow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "description",
+        "trigger",
+        "steps",
+        "finalOutput"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "trigger": { "type": "string" },
+        "steps": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/flowStep" }
+        },
+        "finalOutput": { "type": "string" }
+      }
+    },
+    "flowStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "order",
+        "nodeId",
+        "input",
+        "process",
+        "output",
+        "plain",
+        "developer"
+      ],
+      "properties": {
+        "order": { "type": "integer", "minimum": 1 },
+        "nodeId": { "type": "string" },
+        "input": { "type": "string" },
+        "process": { "type": "string" },
+        "output": { "type": "string" },
+        "plain": { "type": "string" },
+        "developer": { "type": "string" }
+      }
+    }
+  }
+}

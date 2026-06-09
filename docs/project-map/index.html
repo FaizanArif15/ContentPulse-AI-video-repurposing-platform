@@ -1,0 +1,1126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AURORA PRISM Project Knowledge Map</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f7f8fb;
+      --panel: #ffffff;
+      --panel-2: #f1f4f8;
+      --text: #17202e;
+      --muted: #657386;
+      --line: #d7dee9;
+      --strong-line: #99a9bd;
+      --accent: #1f7a6d;
+      --accent-2: #c95f36;
+      --shadow: 0 12px 34px rgba(24, 38, 55, 0.12);
+      --frontend: #2f75b5;
+      --backend: #1f7a6d;
+      --data: #7a5eb8;
+      --config: #a1602a;
+      --tests: #b34c62;
+      --tooling: #6f7785;
+      --docs: #2c8a94;
+      --external: #735a40;
+      --unknown: #617083;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #11151b;
+        --panel: #171c24;
+        --panel-2: #202733;
+        --text: #edf2f7;
+        --muted: #a8b2c0;
+        --line: #303847;
+        --strong-line: #506075;
+        --accent: #58b9a8;
+        --accent-2: #ee9a70;
+        --shadow: 0 12px 34px rgba(0, 0, 0, 0.38);
+        --frontend: #75aee4;
+        --backend: #5fc6b0;
+        --data: #aa91e8;
+        --config: #d69a5d;
+        --tests: #e68197;
+        --tooling: #a8b0bf;
+        --docs: #75c9d0;
+        --external: #c8a887;
+        --unknown: #9ba8b8;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 14px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      min-height: 100vh;
+    }
+
+    button,
+    input {
+      font: inherit;
+    }
+
+    button {
+      border: 1px solid var(--line);
+      background: var(--panel);
+      color: var(--text);
+      border-radius: 7px;
+      padding: 8px 10px;
+      cursor: pointer;
+    }
+
+    button:hover,
+    button.active {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .shell {
+      min-height: 100vh;
+      display: grid;
+      grid-template-rows: auto 1fr;
+    }
+
+    header {
+      display: grid;
+      grid-template-columns: minmax(240px, 1fr) auto;
+      gap: 16px;
+      align-items: center;
+      padding: 16px 18px;
+      border-bottom: 1px solid var(--line);
+      background: color-mix(in srgb, var(--panel) 92%, transparent);
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      backdrop-filter: blur(10px);
+    }
+
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+
+    h1 {
+      font-size: 20px;
+      letter-spacing: 0;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .controls {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+    }
+
+    .mode-toggle {
+      display: inline-flex;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--panel);
+    }
+
+    .mode-toggle button {
+      border: 0;
+      border-radius: 0;
+      border-right: 1px solid var(--line);
+    }
+
+    .mode-toggle button:last-child {
+      border-right: 0;
+    }
+
+    .mode-toggle button.active {
+      background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+    }
+
+    .file-input {
+      max-width: 210px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      padding: 7px;
+      background: var(--panel);
+      color: var(--muted);
+    }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: 290px minmax(520px, 1fr) 360px;
+      gap: 14px;
+      padding: 14px;
+      min-height: 0;
+    }
+
+    aside,
+    main,
+    .detail {
+      min-height: 0;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      box-shadow: var(--shadow);
+    }
+
+    aside,
+    .detail {
+      overflow: auto;
+      padding: 14px;
+    }
+
+    main {
+      display: grid;
+      grid-template-rows: auto 1fr;
+      overflow: hidden;
+    }
+
+    .map-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px;
+      border-bottom: 1px solid var(--line);
+      background: var(--panel-2);
+    }
+
+    .search {
+      width: min(420px, 100%);
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: var(--panel);
+      color: var(--text);
+      padding: 9px 10px;
+    }
+
+    .zoom-controls {
+      display: flex;
+      gap: 6px;
+    }
+
+    .map-canvas {
+      position: relative;
+      overflow: hidden;
+      min-height: 560px;
+      background:
+        linear-gradient(var(--line) 1px, transparent 1px),
+        linear-gradient(90deg, var(--line) 1px, transparent 1px);
+      background-size: 32px 32px;
+      background-color: color-mix(in srgb, var(--panel) 93%, var(--bg));
+    }
+
+    svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: grab;
+    }
+
+    svg.dragging {
+      cursor: grabbing;
+    }
+
+    .edge {
+      fill: none;
+      stroke: var(--strong-line);
+      stroke-width: 2;
+      opacity: 0.5;
+      transition: opacity 120ms ease, stroke-width 120ms ease;
+    }
+
+    .edge.dim {
+      opacity: 0.08;
+    }
+
+    .edge.hot {
+      opacity: 1;
+      stroke-width: 3.2;
+      stroke: var(--accent-2);
+    }
+
+    .node rect {
+      fill: var(--panel);
+      stroke: var(--line);
+      stroke-width: 1.4;
+      rx: 8;
+      filter: drop-shadow(0 7px 14px rgba(0, 0, 0, 0.12));
+      transition: opacity 120ms ease, stroke-width 120ms ease;
+    }
+
+    .node text {
+      pointer-events: none;
+      fill: var(--text);
+      letter-spacing: 0;
+    }
+
+    .node .meta {
+      fill: var(--muted);
+      font-size: 11px;
+    }
+
+    .node .bar {
+      stroke: none;
+      filter: none;
+    }
+
+    .node.dim {
+      opacity: 0.2;
+    }
+
+    .node.hot rect {
+      stroke: var(--accent-2);
+      stroke-width: 3;
+    }
+
+    .node.match rect {
+      stroke: var(--accent);
+      stroke-width: 2.8;
+    }
+
+    .group-label {
+      fill: var(--muted);
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 4px 8px;
+      color: var(--muted);
+      background: var(--panel);
+      font-size: 12px;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--unknown);
+      display: inline-block;
+    }
+
+    .section {
+      padding: 0 0 14px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .section:last-child {
+      border-bottom: 0;
+      margin-bottom: 0;
+      padding-bottom: 0;
+    }
+
+    .section h2,
+    .section h3 {
+      font-size: 13px;
+      text-transform: uppercase;
+      color: var(--muted);
+      letter-spacing: 0;
+      margin-bottom: 9px;
+    }
+
+    .flow-list,
+    .group-list {
+      display: grid;
+      gap: 8px;
+    }
+
+    .flow-button,
+    .group-button {
+      width: 100%;
+      text-align: left;
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .flow-button.active {
+      background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+    }
+
+    .group-button.collapsed {
+      opacity: 0.55;
+    }
+
+    .count {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .agent-card {
+      display: grid;
+      gap: 8px;
+    }
+
+    .command-list {
+      display: grid;
+      gap: 6px;
+    }
+
+    code {
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 2px 5px;
+      color: var(--text);
+    }
+
+    .detail h2 {
+      font-size: 18px;
+      margin-bottom: 4px;
+    }
+
+    .detail .path {
+      color: var(--muted);
+      word-break: break-word;
+      margin-bottom: 12px;
+    }
+
+    .detail-grid {
+      display: grid;
+      gap: 12px;
+    }
+
+    .info-block {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px;
+      background: color-mix(in srgb, var(--panel-2) 72%, var(--panel));
+    }
+
+    .info-block strong {
+      display: block;
+      margin-bottom: 4px;
+    }
+
+    .list {
+      margin: 6px 0 0;
+      padding-left: 18px;
+      color: var(--muted);
+    }
+
+    .list li {
+      margin-bottom: 4px;
+    }
+
+    .flow-steps {
+      display: grid;
+      gap: 9px;
+    }
+
+    .flow-step {
+      border-left: 3px solid var(--accent);
+      padding: 8px 10px;
+      background: var(--panel-2);
+      border-radius: 0 7px 7px 0;
+    }
+
+    .status {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .empty {
+      color: var(--muted);
+      padding: 12px;
+      border: 1px dashed var(--line);
+      border-radius: 8px;
+      background: var(--panel-2);
+    }
+
+    .tooltip {
+      position: absolute;
+      pointer-events: none;
+      z-index: 10;
+      width: 280px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      box-shadow: var(--shadow);
+      padding: 10px;
+      display: none;
+    }
+
+    .tooltip.visible {
+      display: block;
+    }
+
+    .tooltip strong {
+      display: block;
+      margin-bottom: 4px;
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    @media (max-width: 1180px) {
+      .workspace {
+        grid-template-columns: 250px minmax(420px, 1fr);
+      }
+
+      .detail {
+        grid-column: 1 / -1;
+        max-height: 520px;
+      }
+    }
+
+    @media (max-width: 860px) {
+      header {
+        grid-template-columns: 1fr;
+      }
+
+      .controls {
+        justify-content: flex-start;
+      }
+
+      .workspace {
+        grid-template-columns: 1fr;
+      }
+
+      aside,
+      .detail {
+        max-height: none;
+      }
+
+      .map-canvas {
+        min-height: 520px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <div>
+        <h1 id="title">Project Knowledge Map</h1>
+        <p class="subtitle" id="subtitle">Loading project-map.json...</p>
+      </div>
+      <div class="controls">
+        <div class="mode-toggle" aria-label="Explanation mode">
+          <button id="simpleMode" class="active" type="button">Simple</button>
+          <button id="developerMode" type="button">Developer</button>
+        </div>
+        <input id="fileInput" class="file-input" type="file" accept=".json,application/json" title="Load project-map.json if local fetch is blocked">
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside>
+        <section class="section">
+          <h2>Flows</h2>
+          <div id="flowList" class="flow-list"></div>
+        </section>
+        <section class="section">
+          <h2>Groups</h2>
+          <div id="groupList" class="group-list"></div>
+        </section>
+        <section class="section">
+          <h2>Agent Context</h2>
+          <div id="agentContext" class="agent-card"></div>
+        </section>
+      </aside>
+
+      <main>
+        <div class="map-toolbar">
+          <input id="search" class="search" type="search" placeholder="Search label, path, type, responsibility...">
+          <div class="zoom-controls">
+            <button id="zoomOut" type="button" title="Zoom out">-</button>
+            <button id="resetView" type="button" title="Reset view">Reset</button>
+            <button id="zoomIn" type="button" title="Zoom in">+</button>
+          </div>
+        </div>
+        <div class="map-canvas" id="canvas">
+          <svg id="graph" role="img" aria-label="Interactive project architecture map"></svg>
+          <div id="tooltip" class="tooltip"></div>
+        </div>
+      </main>
+
+      <aside class="detail" id="detail">
+        <div class="empty">Select or hover a node, or choose a flow.</div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    const GROUP_ORDER = ["backend", "frontend", "data", "config", "tests", "tooling", "docs", "external", "unknown"];
+    const GROUP_COLORS = {
+      frontend: "var(--frontend)",
+      backend: "var(--backend)",
+      data: "var(--data)",
+      config: "var(--config)",
+      tests: "var(--tests)",
+      tooling: "var(--tooling)",
+      docs: "var(--docs)",
+      external: "var(--external)",
+      unknown: "var(--unknown)"
+    };
+
+    const state = {
+      data: null,
+      mode: "simple",
+      selectedNodeId: "",
+      hoverNodeId: "",
+      activeFlowId: "",
+      collapsedGroups: new Set(),
+      search: "",
+      positions: new Map(),
+      transform: { x: 40, y: 40, scale: 0.88 },
+      dragging: false,
+      dragStart: null
+    };
+
+    const els = {
+      title: document.getElementById("title"),
+      subtitle: document.getElementById("subtitle"),
+      simpleMode: document.getElementById("simpleMode"),
+      developerMode: document.getElementById("developerMode"),
+      fileInput: document.getElementById("fileInput"),
+      flowList: document.getElementById("flowList"),
+      groupList: document.getElementById("groupList"),
+      agentContext: document.getElementById("agentContext"),
+      search: document.getElementById("search"),
+      zoomOut: document.getElementById("zoomOut"),
+      zoomIn: document.getElementById("zoomIn"),
+      resetView: document.getElementById("resetView"),
+      graph: document.getElementById("graph"),
+      canvas: document.getElementById("canvas"),
+      detail: document.getElementById("detail"),
+      tooltip: document.getElementById("tooltip")
+    };
+
+    init();
+
+    async function init() {
+      bindControls();
+      try {
+        const response = await fetch("project-map.json", { cache: "no-store" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        loadMap(await response.json(), "Loaded project-map.json");
+      } catch (error) {
+        els.subtitle.textContent = "Could not auto-load project-map.json. Use the file picker to load it manually.";
+        els.detail.innerHTML = `<div class="empty">Local browser file rules may block loading adjacent JSON. Choose <code>docs/project-map/project-map.json</code> with the file picker above.</div>`;
+      }
+    }
+
+    function bindControls() {
+      els.simpleMode.addEventListener("click", () => setMode("simple"));
+      els.developerMode.addEventListener("click", () => setMode("developer"));
+      els.search.addEventListener("input", (event) => {
+        state.search = event.target.value.trim().toLowerCase();
+        renderGraph();
+      });
+      els.zoomOut.addEventListener("click", () => zoom(0.85));
+      els.zoomIn.addEventListener("click", () => zoom(1.15));
+      els.resetView.addEventListener("click", () => {
+        state.transform = { x: 40, y: 40, scale: 0.88 };
+        renderGraph();
+      });
+      els.fileInput.addEventListener("change", async (event) => {
+        const file = event.target.files && event.target.files[0];
+        if (!file) return;
+        const text = await file.text();
+        loadMap(JSON.parse(text), `Loaded ${file.name}`);
+      });
+      els.graph.addEventListener("mousedown", startDrag);
+      window.addEventListener("mousemove", drag);
+      window.addEventListener("mouseup", stopDrag);
+      els.graph.addEventListener("wheel", (event) => {
+        event.preventDefault();
+        zoom(event.deltaY > 0 ? 0.9 : 1.1, event.offsetX, event.offsetY);
+      }, { passive: false });
+    }
+
+    function loadMap(data, status) {
+      state.data = data;
+      state.selectedNodeId = "";
+      state.hoverNodeId = "";
+      state.activeFlowId = "";
+      els.title.textContent = `${data.project.name} Project Knowledge Map`;
+      els.subtitle.textContent = `${status} - ${data.map.nodes.length} nodes - ${data.map.edges.length} edges - ${data.map.flows.length} flows`;
+      renderAll();
+    }
+
+    function setMode(mode) {
+      state.mode = mode;
+      els.simpleMode.classList.toggle("active", mode === "simple");
+      els.developerMode.classList.toggle("active", mode === "developer");
+      renderDetail();
+      renderGraph();
+    }
+
+    function renderAll() {
+      renderFlows();
+      renderGroups();
+      renderAgentContext();
+      renderGraph();
+      renderDetail();
+    }
+
+    function renderFlows() {
+      const flows = state.data.map.flows;
+      els.flowList.innerHTML = "";
+      const allButton = document.createElement("button");
+      allButton.className = `flow-button ${state.activeFlowId ? "" : "active"}`;
+      allButton.type = "button";
+      allButton.innerHTML = `<span>All flows</span><span class="count">${flows.length}</span>`;
+      allButton.addEventListener("click", () => {
+        state.activeFlowId = "";
+        renderFlows();
+        renderGraph();
+        renderDetail();
+      });
+      els.flowList.appendChild(allButton);
+
+      for (const flow of flows) {
+        const button = document.createElement("button");
+        button.className = `flow-button ${state.activeFlowId === flow.id ? "active" : ""}`;
+        button.type = "button";
+        button.innerHTML = `<span>${escapeHtml(flow.title)}</span><span class="count">${flow.steps.length}</span>`;
+        button.addEventListener("click", () => {
+          state.activeFlowId = state.activeFlowId === flow.id ? "" : flow.id;
+          state.selectedNodeId = "";
+          renderFlows();
+          renderGraph();
+          renderDetail();
+        });
+        els.flowList.appendChild(button);
+      }
+    }
+
+    function renderGroups() {
+      const counts = new Map();
+      for (const node of state.data.map.nodes) {
+        counts.set(node.group, (counts.get(node.group) || 0) + 1);
+      }
+      els.groupList.innerHTML = "";
+      for (const group of GROUP_ORDER.filter((item) => counts.has(item))) {
+        const button = document.createElement("button");
+        const collapsed = state.collapsedGroups.has(group);
+        button.className = `group-button ${collapsed ? "collapsed" : ""}`;
+        button.type = "button";
+        button.innerHTML = `<span><span class="dot" style="background:${GROUP_COLORS[group]}"></span> ${group}</span><span class="count">${counts.get(group)}</span>`;
+        button.addEventListener("click", () => {
+          if (state.collapsedGroups.has(group)) state.collapsedGroups.delete(group);
+          else state.collapsedGroups.add(group);
+          renderGroups();
+          renderGraph();
+        });
+        els.groupList.appendChild(button);
+      }
+    }
+
+    function renderAgentContext() {
+      const { project, agentGuide } = state.data;
+      const commands = project.importantCommands;
+      els.agentContext.innerHTML = `
+        <p>${escapeHtml(project.description)}</p>
+        <div class="legend">
+          ${project.frameworks.map((item) => `<span class="pill">${escapeHtml(item)}</span>`).join("")}
+        </div>
+        <div class="command-list">
+          <div><strong>Install</strong><br><code>${escapeHtml(commands.install)}</code></div>
+          <div><strong>Dev</strong><br><code>${escapeHtml(commands.dev)}</code></div>
+          <div><strong>Build</strong><br><code>${escapeHtml(commands.build)}</code></div>
+          <div><strong>Test</strong><br><code>${escapeHtml(commands.test)}</code></div>
+        </div>
+        <div class="info-block">
+          <strong>Risky Areas</strong>
+          <ul class="list">${agentGuide.riskyEditZones.slice(0, 5).map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+        </div>
+        <div class="info-block">
+          <strong>Before Editing</strong>
+          <ul class="list">${agentGuide.beforeChangingCode.slice(0, 5).map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+        </div>
+      `;
+    }
+
+    function visibleNodes() {
+      return state.data.map.nodes.filter((node) => !state.collapsedGroups.has(node.group));
+    }
+
+    function layoutNodes(nodes) {
+      state.positions = new Map();
+      const grouped = new Map();
+      for (const node of nodes) {
+        if (!grouped.has(node.group)) grouped.set(node.group, []);
+        grouped.get(node.group).push(node);
+      }
+      const groups = GROUP_ORDER.filter((group) => grouped.has(group));
+      const colWidth = 255;
+      const rowHeight = 112;
+      groups.forEach((group, colIndex) => {
+        const items = grouped.get(group).sort((a, b) => importanceRank(a) - importanceRank(b) || a.label.localeCompare(b.label));
+        items.forEach((node, rowIndex) => {
+          state.positions.set(node.id, {
+            x: colIndex * colWidth + 20,
+            y: rowIndex * rowHeight + 58,
+            group
+          });
+        });
+      });
+      return { groups, width: Math.max(900, groups.length * colWidth + 120), height: Math.max(620, Math.max(...[...state.positions.values()].map((p) => p.y), 0) + 150) };
+    }
+
+    function renderGraph() {
+      if (!state.data) return;
+      const nodes = visibleNodes();
+      const layout = layoutNodes(nodes);
+      const active = activeSets();
+      const searchActive = Boolean(state.search);
+      const matchedIds = new Set(nodes.filter(matchesSearch).map((node) => node.id));
+      const nodeById = new Map(state.data.map.nodes.map((node) => [node.id, node]));
+
+      els.graph.setAttribute("viewBox", `0 0 ${Math.max(layout.width, els.canvas.clientWidth)} ${Math.max(layout.height, els.canvas.clientHeight)}`);
+      els.graph.innerHTML = "";
+
+      const root = svgEl("g", { transform: `translate(${state.transform.x} ${state.transform.y}) scale(${state.transform.scale})` });
+      els.graph.appendChild(root);
+
+      for (const group of layout.groups) {
+        const first = [...state.positions.values()].find((pos) => pos.group === group);
+        if (!first) continue;
+        const label = svgEl("text", { x: first.x, y: 22, class: "group-label" });
+        label.textContent = group;
+        root.appendChild(label);
+      }
+
+      const edgeLayer = svgEl("g", {});
+      root.appendChild(edgeLayer);
+      for (const edge of state.data.map.edges) {
+        const from = state.positions.get(edge.from);
+        const to = state.positions.get(edge.to);
+        if (!from || !to) continue;
+        const hot = active.hotEdges.has(edge.id);
+        const dim = active.hasFocus && !hot;
+        const path = svgEl("path", {
+          class: `edge ${hot ? "hot" : ""} ${dim ? "dim" : ""}`,
+          d: curvePath(from.x + 198, from.y + 32, to.x, to.y + 32)
+        });
+        edgeLayer.appendChild(path);
+      }
+
+      const nodeLayer = svgEl("g", {});
+      root.appendChild(nodeLayer);
+      for (const node of nodes) {
+        const pos = state.positions.get(node.id);
+        const isHot = active.hotNodes.has(node.id);
+        const isDim = active.hasFocus && !isHot;
+        const isMatch = searchActive && matchedIds.has(node.id);
+        const isSearchDim = searchActive && !matchedIds.has(node.id) && !isHot;
+        const g = svgEl("g", {
+          class: `node ${isHot ? "hot" : ""} ${isDim || isSearchDim ? "dim" : ""} ${isMatch ? "match" : ""}`,
+          transform: `translate(${pos.x} ${pos.y})`,
+          tabindex: "0"
+        });
+        g.addEventListener("mouseenter", (event) => {
+          state.hoverNodeId = node.id;
+          showTooltip(node, event);
+          renderGraph();
+          renderDetail();
+        });
+        g.addEventListener("mousemove", (event) => showTooltip(node, event));
+        g.addEventListener("mouseleave", () => {
+          state.hoverNodeId = "";
+          hideTooltip();
+          renderGraph();
+          renderDetail();
+        });
+        g.addEventListener("click", (event) => {
+          event.stopPropagation();
+          state.selectedNodeId = state.selectedNodeId === node.id ? "" : node.id;
+          state.activeFlowId = "";
+          renderFlows();
+          renderGraph();
+          renderDetail();
+        });
+        g.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            state.selectedNodeId = node.id;
+            renderGraph();
+            renderDetail();
+          }
+        });
+        const color = GROUP_COLORS[node.group] || GROUP_COLORS.unknown;
+        g.appendChild(svgEl("rect", { width: 198, height: 68 }));
+        g.appendChild(svgEl("rect", { class: "bar", x: 0, y: 0, width: 7, height: 68, fill: color, rx: 6 }));
+        const title = svgEl("text", { x: 16, y: 24, "font-size": "13", "font-weight": "700" });
+        title.textContent = truncate(node.label, 24);
+        g.appendChild(title);
+        const meta = svgEl("text", { x: 16, y: 43, class: "meta" });
+        meta.textContent = `${node.type} - ${node.importance}`;
+        g.appendChild(meta);
+        const path = svgEl("text", { x: 16, y: 58, class: "meta" });
+        path.textContent = truncate(node.path || "external", 29);
+        g.appendChild(path);
+        nodeLayer.appendChild(g);
+      }
+    }
+
+    function activeSets() {
+      const hotNodes = new Set();
+      const hotEdges = new Set();
+      let hasFocus = false;
+      const nodeId = state.hoverNodeId || state.selectedNodeId;
+      const activeFlow = state.data.map.flows.find((flow) => flow.id === state.activeFlowId);
+
+      if (activeFlow) {
+        hasFocus = true;
+        for (const item of activeFlow.steps) hotNodes.add(item.nodeId);
+        for (const edge of state.data.map.edges) {
+          if (hotNodes.has(edge.from) && hotNodes.has(edge.to)) hotEdges.add(edge.id);
+        }
+      }
+
+      if (nodeId) {
+        hasFocus = true;
+        hotNodes.add(nodeId);
+        for (const edge of state.data.map.edges) {
+          if (edge.from === nodeId || edge.to === nodeId) {
+            hotNodes.add(edge.from);
+            hotNodes.add(edge.to);
+            hotEdges.add(edge.id);
+          }
+        }
+        for (const flow of state.data.map.flows) {
+          if (flow.steps.some((item) => item.nodeId === nodeId)) {
+            const ids = new Set(flow.steps.map((item) => item.nodeId));
+            ids.forEach((id) => hotNodes.add(id));
+            for (const edge of state.data.map.edges) {
+              if (ids.has(edge.from) && ids.has(edge.to)) hotEdges.add(edge.id);
+            }
+          }
+        }
+      }
+
+      return { hotNodes, hotEdges, hasFocus };
+    }
+
+    function renderDetail() {
+      if (!state.data) return;
+      const activeFlow = state.data.map.flows.find((flow) => flow.id === state.activeFlowId);
+      const nodeId = state.hoverNodeId || state.selectedNodeId;
+      const node = state.data.map.nodes.find((item) => item.id === nodeId);
+      if (activeFlow) {
+        renderFlowDetail(activeFlow);
+      } else if (node) {
+        renderNodeDetail(node);
+      } else {
+        els.detail.innerHTML = `<div class="empty">Select or hover a node, or choose a flow.</div>`;
+      }
+    }
+
+    function renderNodeDetail(node) {
+      const modeData = state.mode === "simple" ? node.plain : node.developer;
+      const relatedEdges = state.data.map.edges.filter((edge) => edge.from === node.id || edge.to === node.id);
+      const relatedNodes = relatedEdges.map((edge) => edge.from === node.id ? edge.to : edge.from);
+      const risk = riskLabel(node);
+
+      if (state.mode === "simple") {
+        els.detail.innerHTML = `
+          <h2>${escapeHtml(node.label)}</h2>
+          <div class="path">${escapeHtml(node.path || "external")} - ${escapeHtml(node.type)} - ${escapeHtml(node.group)}</div>
+          <div class="detail-grid">
+            ${block("What data enters", modeData.input)}
+            ${block("What happens", modeData.process)}
+            ${block("What comes out", modeData.output)}
+            ${block("What it does", modeData.whatItDoes)}
+            ${block("When to edit", modeData.whenToEdit)}
+            ${block("Risk level / caution", risk)}
+            ${listBlock("Related files/modules", [...new Set(relatedNodes)].map(idToLabel))}
+          </div>
+        `;
+      } else {
+        els.detail.innerHTML = `
+          <h2>${escapeHtml(node.label)}</h2>
+          <div class="path">${escapeHtml(node.path || "external")} - ${escapeHtml(node.type)} - ${escapeHtml(node.group)}</div>
+          <div class="detail-grid">
+            ${block("Technical summary", modeData.summary)}
+            ${listBlock("Responsibilities", modeData.responsibilities)}
+            ${listBlock("Exports", modeData.exports)}
+            ${listBlock("Imports", modeData.imports)}
+            ${listBlock("Dependencies", modeData.dependencies)}
+            ${listBlock("Side effects", modeData.sideEffects)}
+            ${block("Runtime behavior", modeData.runtimeBehavior)}
+            ${block("Error handling", modeData.errorHandling)}
+            ${listBlock("Security notes", modeData.securityNotes)}
+            ${listBlock("Performance notes", modeData.performanceNotes)}
+            ${listBlock("Testing notes", modeData.testingNotes)}
+            ${block("Risk level / caution", risk)}
+          </div>
+        `;
+      }
+    }
+
+    function renderFlowDetail(flow) {
+      const modeKey = state.mode === "simple" ? "plain" : "developer";
+      els.detail.innerHTML = `
+        <h2>${escapeHtml(flow.title)}</h2>
+        <div class="path">${escapeHtml(flow.description)}</div>
+        <div class="detail-grid">
+          ${block("Trigger", flow.trigger)}
+          <div class="info-block">
+            <strong>Steps</strong>
+            <div class="flow-steps">
+              ${flow.steps.map((item) => `
+                <div class="flow-step">
+                  <strong>${item.order}. ${escapeHtml(idToLabel(item.nodeId))}</strong>
+                  <p><b>Input:</b> ${escapeHtml(item.input)}</p>
+                  <p><b>Process:</b> ${escapeHtml(item.process)}</p>
+                  <p><b>Output:</b> ${escapeHtml(item.output)}</p>
+                  <p>${escapeHtml(item[modeKey])}</p>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+          ${block("Final result", flow.finalOutput)}
+        </div>
+      `;
+    }
+
+    function showTooltip(node, event) {
+      const data = state.mode === "simple" ? node.plain : node.developer;
+      els.tooltip.innerHTML = `
+        <strong>${escapeHtml(node.label)}</strong>
+        <div>${escapeHtml(node.path || "external")}</div>
+        <div class="status">${escapeHtml(node.importance)} risk - ${escapeHtml(node.group)}</div>
+        <p><b>Input:</b> ${escapeHtml(data.input || data.runtimeBehavior || "unknown")}</p>
+        <p><b>Output:</b> ${escapeHtml(data.output || data.summary || "unknown")}</p>
+      `;
+      const box = els.canvas.getBoundingClientRect();
+      els.tooltip.style.left = `${Math.min(event.clientX - box.left + 14, box.width - 292)}px`;
+      els.tooltip.style.top = `${Math.max(8, event.clientY - box.top + 14)}px`;
+      els.tooltip.classList.add("visible");
+    }
+
+    function hideTooltip() {
+      els.tooltip.classList.remove("visible");
+    }
+
+    function block(label, value) {
+      return `<div class="info-block"><strong>${escapeHtml(label)}</strong><p>${escapeHtml(value || "unknown")}</p></div>`;
+    }
+
+    function listBlock(label, values) {
+      const clean = (values || []).filter(Boolean);
+      if (!clean.length) return block(label, "none detected");
+      return `<div class="info-block"><strong>${escapeHtml(label)}</strong><ul class="list">${clean.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul></div>`;
+    }
+
+    function idToLabel(id) {
+      const node = state.data.map.nodes.find((item) => item.id === id);
+      return node ? node.label : id;
+    }
+
+    function matchesSearch(node) {
+      if (!state.search) return true;
+      const haystack = [
+        node.label,
+        node.path,
+        node.type,
+        node.group,
+        node.plain.summary,
+        node.plain.whatItDoes,
+        ...(node.developer.responsibilities || []),
+        ...(node.developer.dependencies || [])
+      ].join(" ").toLowerCase();
+      return haystack.includes(state.search);
+    }
+
+    function riskLabel(node) {
+      const base = {
+        critical: "Critical: verify source files and run focused tests before changing.",
+        high: "High: check related contracts and tests before changing.",
+        medium: "Medium: localized changes are usually safe with focused verification.",
+        low: "Low: still verify links and nearby behavior."
+      }[node.importance] || "Unknown: verify before changing.";
+      const risky = state.data.agentGuide.riskyEditZones.filter((item) => item.includes(node.path) || item.toLowerCase().includes(node.label.toLowerCase().split(" ")[0]));
+      return risky.length ? `${base} ${risky[0]}` : base;
+    }
+
+    function curvePath(x1, y1, x2, y2) {
+      const dx = Math.max(60, Math.abs(x2 - x1) * 0.45);
+      return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+    }
+
+    function svgEl(name, attrs) {
+      const el = document.createElementNS("http://www.w3.org/2000/svg", name);
+      for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
+      return el;
+    }
+
+    function zoom(factor, originX = els.canvas.clientWidth / 2, originY = els.canvas.clientHeight / 2) {
+      const oldScale = state.transform.scale;
+      const newScale = Math.max(0.35, Math.min(2.2, oldScale * factor));
+      const ratio = newScale / oldScale;
+      state.transform.x = originX - (originX - state.transform.x) * ratio;
+      state.transform.y = originY - (originY - state.transform.y) * ratio;
+      state.transform.scale = newScale;
+      renderGraph();
+    }
+
+    function startDrag(event) {
+      if (event.target.closest && event.target.closest(".node")) return;
+      state.dragging = true;
+      state.dragStart = { x: event.clientX, y: event.clientY, tx: state.transform.x, ty: state.transform.y };
+      els.graph.classList.add("dragging");
+    }
+
+    function drag(event) {
+      if (!state.dragging || !state.dragStart) return;
+      state.transform.x = state.dragStart.tx + event.clientX - state.dragStart.x;
+      state.transform.y = state.dragStart.ty + event.clientY - state.dragStart.y;
+      renderGraph();
+    }
+
+    function stopDrag() {
+      state.dragging = false;
+      state.dragStart = null;
+      els.graph.classList.remove("dragging");
+    }
+
+    function importanceRank(node) {
+      return { critical: 0, high: 1, medium: 2, low: 3 }[node.importance] || 9;
+    }
+
+    function truncate(value, length) {
+      const text = String(value || "");
+      return text.length > length ? `${text.slice(0, length - 3)}...` : text;
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+  </script>
+</body>
+</html>
