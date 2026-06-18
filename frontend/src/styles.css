@@ -1969,6 +1969,7 @@ label {
   border-color: #fecdd3;
   box-shadow: 0 8px 16px rgba(194, 65, 91, 0.16);
   color: var(--danger);
+  transform: none;
 }
 
 /* ─── PHASE LAYOUTS ─────────────────────────────────────────────────── */

@@ -66,20 +66,20 @@ class Episode(Base, TimestampMixin):
 
     owner: Mapped[User | None] = relationship(back_populates="episodes")
     context: Mapped["EpisodeContext | None"] = relationship(
-        back_populates="episode", cascade="all, delete-orphan", uselist=False
+        back_populates="episode", cascade="all, delete-orphan", uselist=False, passive_deletes=True
     )
-    assets: Mapped[list["Asset"]] = relationship(back_populates="episode", cascade="all, delete-orphan")
+    assets: Mapped[list["Asset"]] = relationship(back_populates="episode", cascade="all, delete-orphan", passive_deletes=True)
     transcript_segments: Mapped[list["TranscriptSegment"]] = relationship(
-        back_populates="episode", cascade="all, delete-orphan", order_by="TranscriptSegment.start_seconds"
+        back_populates="episode", cascade="all, delete-orphan", order_by="TranscriptSegment.start_seconds", passive_deletes=True
     )
     whisperx_segments: Mapped[list["WhisperxSegment"]] = relationship(
-        back_populates="episode", cascade="all, delete-orphan", order_by="WhisperxSegment.start_seconds"
+        back_populates="episode", cascade="all, delete-orphan", order_by="WhisperxSegment.start_seconds", passive_deletes=True
     )
     clips: Mapped[list["ClipCandidate"]] = relationship(
-        back_populates="episode", cascade="all, delete-orphan"
+        back_populates="episode", cascade="all, delete-orphan", passive_deletes=True
     )
     exports: Mapped[list["ExportPack"]] = relationship(
-        back_populates="episode", cascade="all, delete-orphan"
+        back_populates="episode", cascade="all, delete-orphan", passive_deletes=True
     )
 
 
@@ -133,7 +133,7 @@ class WhisperxSegment(Base, TimestampMixin):
 
     episode: Mapped[Episode] = relationship(back_populates="whisperx_segments")
     words: Mapped[list["TranscriptWord"]] = relationship(
-        back_populates="whisperx_segment", cascade="all, delete-orphan"
+        back_populates="whisperx_segment", cascade="all, delete-orphan", passive_deletes=True
     )
 
 
@@ -181,10 +181,10 @@ class ClipCandidate(Base, TimestampMixin):
 
     episode: Mapped[Episode] = relationship(back_populates="clips")
     metadata_items: Mapped[list["ClipMetadata"]] = relationship(
-        back_populates="clip", cascade="all, delete-orphan"
+        back_populates="clip", cascade="all, delete-orphan", passive_deletes=True
     )
     rendered_clips: Mapped[list["RenderedClip"]] = relationship(
-        back_populates="clip", cascade="all, delete-orphan"
+        back_populates="clip", cascade="all, delete-orphan", passive_deletes=True
     )
 
     @property

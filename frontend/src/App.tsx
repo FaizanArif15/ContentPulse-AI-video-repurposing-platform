@@ -86,6 +86,9 @@ export default function App() {
   const [showProfileTone, setShowProfileTone] = useState<"success" | "error">("success");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [episodeDeleteTarget, setEpisodeDeleteTarget] = useState<Episode | null>(null);
+  const [episodeDeleteError, setEpisodeDeleteError] = useState("");
+  const [clipDeleteTarget, setClipDeleteTarget] = useState<Clip | null>(null);
+  const [clipDeleteError, setClipDeleteError] = useState("");
   const [episodeDetailsOpen, setEpisodeDetailsOpen] = useState(false);
   const [episodeDetailsBusy, setEpisodeDetailsBusy] = useState(false);
   const [episodeDetailsMessage, setEpisodeDetailsMessage] = useState("");
@@ -722,6 +725,7 @@ export default function App() {
   }
 
   function deleteEpisode(episode: Episode) {
+    setEpisodeDeleteError("");
     setEpisodeDeleteTarget(episode);
   }
 
@@ -730,6 +734,7 @@ export default function App() {
     const episode = episodeDeleteTarget;
 
     setBusy("Delete episode");
+    setEpisodeDeleteError("");
     try {
       await api.deleteEpisode(episode.id);
       void loadStats();
@@ -750,7 +755,7 @@ export default function App() {
       });
     } catch (error) {
       if (handleAuthFailure(error)) return;
-      console.error(error instanceof Error ? error.message : "Unable to delete episode");
+      setEpisodeDeleteError(error instanceof Error ? error.message : "Unable to delete episode");
     } finally {
       setBusy("");
     }
@@ -793,7 +798,7 @@ export default function App() {
       await loadEpisodes();
     } catch (error) {
       if (handleAuthFailure(error)) return;
-      console.error(error instanceof Error ? error.message : "Unable to delete asset");
+      setRenderError(error instanceof Error ? error.message : "Unable to delete asset");
     }
   }
 
@@ -1080,13 +1085,20 @@ export default function App() {
     }
   }
 
-  async function deleteOutput(clip: Clip) {
-    const confirmed = window.confirm(`Delete ${clipLabel(clip)} output?`);
-    if (!confirmed) return;
+  function deleteOutput(clip: Clip) {
+    setClipDeleteError("");
+    setClipDeleteTarget(clip);
+  }
+
+  async function confirmDeleteOutput() {
+    if (!clipDeleteTarget) return;
+    const clip = clipDeleteTarget;
 
     setBusy("Delete output");
+    setClipDeleteError("");
     try {
       await api.deleteClip(clip.id);
+      setClipDeleteTarget(null);
       setClips((current) => current.filter((item) => item.id !== clip.id));
       if (selectedClipId === clip.id) {
         setSelectedClipId("");
@@ -1094,7 +1106,7 @@ export default function App() {
       await Promise.all([loadClips(), loadEpisodes()]);
     } catch (error) {
       if (handleAuthFailure(error)) return;
-      console.error(error instanceof Error ? error.message : "Unable to delete output");
+      setClipDeleteError(error instanceof Error ? error.message : "Unable to delete output");
     } finally {
       setBusy("");
     }
@@ -1486,6 +1498,9 @@ export default function App() {
           <div className="delete-dialog-body">
             <strong>{episodeDeleteTarget.title}</strong>
             <small>Outputs, transcripts, assets, and exports will be removed.</small>
+            {episodeDeleteError && (
+              <div className="status-line error" role="alert">{episodeDeleteError}</div>
+            )}
           </div>
 
           <div className="settings-actions">
@@ -1505,6 +1520,58 @@ export default function App() {
             >
               <Trash2 size={16} />
               {busy === "Delete episode" ? "Deleting" : "Delete"}
+            </button>
+          </div>
+        </section>
+      </div>
+    )}
+    {clipDeleteTarget && (
+      <div className="modal-backdrop" role="presentation">
+        <section className="settings-dialog delete-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-clip-title">
+          <div className="settings-head">
+            <div>
+              <span className="eyebrow">
+                <Trash2 size={14} />
+                Clip
+              </span>
+              <h2 id="delete-clip-title">Delete clip?</h2>
+            </div>
+            <button
+              className="ghost icon-button"
+              type="button"
+              onClick={() => setClipDeleteTarget(null)}
+              disabled={busy === "Delete output"}
+              aria-label="Close delete confirmation"
+            >
+              <XCircle size={18} />
+            </button>
+          </div>
+
+          <div className="delete-dialog-body">
+            <strong>{clipLabel(clipDeleteTarget)}</strong>
+            <small>The clip and all its rendered outputs will be removed.</small>
+            {clipDeleteError && (
+              <div className="status-line error" role="alert">{clipDeleteError}</div>
+            )}
+          </div>
+
+          <div className="settings-actions">
+            <button
+              className="ghost"
+              type="button"
+              onClick={() => setClipDeleteTarget(null)}
+              disabled={busy === "Delete output"}
+            >
+              Cancel
+            </button>
+            <button
+              className="danger"
+              type="button"
+              onClick={confirmDeleteOutput}
+              disabled={busy === "Delete output"}
+            >
+              <Trash2 size={16} />
+              {busy === "Delete output" ? "Deleting" : "Delete"}
             </button>
           </div>
         </section>
